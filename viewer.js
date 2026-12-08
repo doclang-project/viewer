@@ -3267,7 +3267,7 @@ function virtualTextHeadLocations(el) {
 
 function elementHeadLocations(el) {
   const own = headLocations(el);
-  return own.length === 4 ? own : virtualTextHeadLocations(el);
+  return isLocationBlock(own) ? own : virtualTextHeadLocations(el);
 }
 
 /** URI of an element's <href> head child, or null. */
@@ -3316,7 +3316,7 @@ function elementLayer(el) {
     const value = layerEl.getAttribute("value") ?? "body";
     return ELEMENT_LAYERS.has(value) ? value : "body";
   }
-  if (headLocations(el).length === 4) return "body";
+  if (isLocationBlock(headLocations(el))) return "body";
   const parent = el.parentElement;
   if (!parent) return "body";
   const nodes = [...parent.childNodes];
@@ -3467,16 +3467,19 @@ function collectElementHeadInfo(el, defaultResolution) {
     isDefault: !layerEl?.hasAttribute("value"),
   });
 
-  const cornerLabels = ["x_min", "y_min", "x_max", "y_max"];
-  if (locs.length === 4) {
-    for (let idx = 0; idx < 4; idx += 1) {
+  const cornerLabels = locs.length === 8
+    ? ["x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"]
+    : ["x_min", "y_min", "x_max", "y_max"];
+  if (isLocationBlock(locs)) {
+    for (let idx = 0; idx < locs.length; idx += 1) {
       const loc = locs[idx];
       const axisDefault = idx % 2 === 0 ? defaultResolution.width : defaultResolution.height;
       const resolution = locationResolution(loc, axisDefault);
-      const value = loc.getAttribute("value") ?? "0";
+      const value = locationValue(loc);
+      const offPage = value < 0 || value >= resolution;
       rows.push({
         key: cornerLabels[idx],
-        value: `${value} @ ${resolution}`,
+        value: `${value} @ ${resolution}${offPage ? " (off page)" : ""}`,
         isDefault: false,
       });
     }
@@ -6239,7 +6242,7 @@ function insertHeadChild(el, child) {
 
 function setVirtualLayer(el, value) {
   const r = virtualRange(el);
-  if (r.locs.length !== 4) return;
+  if (!isLocationBlock(r.locs)) return;
   const parent = el.parentNode;
   const layerEl = r.nodes.slice(r.idx + 1, r.headEnd).find((n) => n.nodeType === Node.ELEMENT_NODE && localName(n) === "layer");
   if (value === "body") {
@@ -6306,7 +6309,9 @@ function retypeElement(el, tag) {
 }
 
 function setElementLocations(el, [x0, y0, x1, y1]) {
-  elementHeadLocations(el).forEach((loc, i) => loc.setAttribute("value", String([x0, y0, x1, y1][i])));
+  elementHeadLocations(el).forEach((loc, i) => {
+    loc.setAttribute("value", String([x0, y0, x1, y1][i]));
+  });
 }
 
 /** Moves the document one step along the undo (`from`) or redo stack, pushing the current text onto the other. */
@@ -6444,7 +6449,7 @@ function renderInspector() {
   }
   const tag = localName(el);
   const virtual = isVirtualUnit(el);
-  const ownHead = virtual ? elementHeadLocations(el).length === 4 : headLocations(el).length === 4 || firstHeadChild(el, "layer") != null;
+  const ownHead = virtual ? isLocationBlock(elementHeadLocations(el)) : isLocationBlock(headLocations(el)) || firstHeadChild(el, "layer") != null;
   const itemFacet = isListItem(el) && selectedFacet === "item";
   const parts = [];
 
@@ -6551,17 +6556,17 @@ function renderInspector() {
   }
   const actions = document.createElement("div");
   actions.className = "inspector-actions";
-  if (!itemFacet && state.hasPageView && (BBOX_BLOCK_TYPES.has(tag) || virtual) && elementHeadLocations(el).length !== 4) {
+  if (!itemFacet && state.hasPageView && (BBOX_BLOCK_TYPES.has(tag) || virtual) && !isLocationBlock(elementHeadLocations(el))) {
     actions.appendChild(inspectorButton("+ BBOX", "Draw a bounding box for this element on the page", () => {
       startDrawing(`Draw the box for <${tag}>`, (coords) => editSelectedElement((node) => addBboxToElement(node, coords)));
     }));
   }
-  if (!itemFacet && (BBOX_BLOCK_TYPES.has(tag) || virtual) && elementHeadLocations(el).length === 4) {
+  if (!itemFacet && (BBOX_BLOCK_TYPES.has(tag) || virtual) && isLocationBlock(elementHeadLocations(el))) {
     actions.appendChild(inspectorButton("− BBOX", "Drop the bounding box but keep the element (undoable)", () => {
       editSelectedElement(removeBboxFromElement);
     }));
   }
-  if (isAvailable("editing.ocr") && text != null && state.hasPageView && elementHeadLocations(el).length === 4) {
+  if (isAvailable("editing.ocr") && text != null && state.hasPageView && isLocationBlock(elementHeadLocations(el))) {
     const ocr = inspectorButton("READ FROM PAGE", "Read the text under this bbox with an in-browser vision model (Granite-Docling) and put it in the text box", () => ocrSelectedElement(ocr));
     actions.appendChild(ocr);
   }
@@ -7028,7 +7033,7 @@ const AFTER_THREAD_TAGS = new Set(["xref", "href", "layer", "location", "caption
 function headElementsOf(el) {
   if (isVirtualUnit(el)) {
     const r = virtualRange(el);
-    return r.locs.length === 4 ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
+    return isLocationBlock(r.locs) ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
   }
   return [...el.childNodes].slice(0, headEndIndex(el)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
 }
@@ -7514,7 +7519,7 @@ function detachUnit(token) {
     if (n !== token && n.nodeType === Node.ELEMENT_NODE && isBoundary(n)) break;
     nodes.push(n);
   }
-  const head = r.locs.length === 4 ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
+  const head = isLocationBlock(r.locs) ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
   const body = nodes.slice(r.headEnd - r.idx);
   const before = token.previousSibling;
   for (const n of nodes) n.remove();
@@ -7775,7 +7780,7 @@ function syncBboxHandles() {
   const el = state.idToElement?.get(selectedElementId);
   const box = state.currentBoxes?.find((b) => b.elementId === selectedElementId);
   const img = livePageImg();
-  if (!el || !box || !img || elementHeadLocations(el).length !== 4) return;
+  if (!el || !box || box.quad || !img || elementHeadLocations(el).length !== 4) return;
   if (isListItem(el) && selectedFacet === "item") return; // the bbox belongs to the item's text
   const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
   group.setAttribute("class", "bbox-handles");
@@ -11154,7 +11159,7 @@ function collectBoundingBoxes(segment, defaultResolution, elementIds) {
   const boxes = [];
   walkElements(segment, (el) => {
     const locs = headLocations(el);
-    if (locs.length !== 4) return;
+    if (!isLocationBlock(locs)) return;
     const elementId = elementIds.get(el);
     if (!elementId) return;
     pushBoundingBox(
@@ -11188,7 +11193,7 @@ function collectCaptionLinks(segment, elementIds, boxes) {
     const captionBox = captionId ? boxById.get(captionId) : null;
     if (!captionBox) return;
     const host = el.parentElement;
-    if (!host || headLocations(host).length !== 4) return;
+    if (!host || !isLocationBlock(headLocations(host))) return;
     const hostId = elementIds.get(host);
     const hostBox = hostId ? boxById.get(hostId) : null;
     if (!hostBox) return;
@@ -11512,12 +11517,9 @@ function updateBboxNavButtons() {
 /** @returns {{ l: number, t: number, r: number, b: number } | null} bbox normalized by location resolution */
 function normalizedHeadBBox(el) {
   const locs = headLocations(el);
-  if (locs.length !== 4) return null;
-  const [l, t, r, b] = locs.map((loc) => {
-    const res = parseInt(loc.getAttribute("resolution") ?? "", 10);
-    return parseInt(loc.getAttribute("value") ?? "0", 10) / (res > 0 ? res : 1);
-  });
-  return { l, t, r, b };
+  if (!isLocationBlock(locs)) return null;
+  const box = locationBlockBox(locs, { width: 1, height: 1 });
+  return { l: box.x0 / box.resW, t: box.y0 / box.resH, r: box.x1 / box.resW, b: box.y1 / box.resH };
 }
 
 /** True when the caption's bbox lies above, or (vertically overlapping) left of, its host's bbox. */
@@ -11589,7 +11591,7 @@ function hasVirtualTextLocations(el) {
 }
 
 function isVirtualTextOverlayUnit(el) {
-  if (headLocations(el).length === 4) return false;
+  if (isLocationBlock(headLocations(el))) return false;
   if (!hasVirtualTextLocations(el)) return false;
   const tag = localName(el);
   if (tag === "ldiv" && localName(el.parentElement) === "list") return true;
@@ -11648,7 +11650,7 @@ function isOtslContentElementOf(el, containerTags) {
 /** True when the element is drawn as a bbox on the page view (contents included; see isElementOverlayHidden). */
 function hasOverlayBox(el) {
   if (!isReadingOrderUnit(el)) return false;
-  if (headLocations(el).length === 4) return true;
+  if (isLocationBlock(headLocations(el))) return true;
   return isVirtualTextOverlayUnit(el);
 }
 
@@ -11669,22 +11671,38 @@ function collectReadingOrderSteps(segment, elementIds, boxes, readingOrder) {
   return steps;
 }
 
+/**
+ * A location block as a box: x0 y0 x1 y1 bound it upright, which is all most uses need. Eight locations also give
+ * `quad`, its four corners clockwise from the top-left of its text, in the same units.
+ */
+function locationBlockBox(locs, defaultResolution) {
+  const resW = locationResolution(locs[0], defaultResolution.width);
+  const resH = locationResolution(locs[1], defaultResolution.height);
+  const v = locs.map((loc, i) => locationValue(loc));
+  if (v.length !== 8) return { x0: v[0], y0: v[1], x1: v[2], y1: v[3], resW, resH };
+  const quad = [0, 2, 4, 6].map((k) => [v[k], v[k + 1]]);
+  const xs = quad.map((p) => p[0]);
+  const ys = quad.map((p) => p[1]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), resW, resH, quad };
+}
+
 function pushBoundingBox(boxes, locs, defaultResolution, kind, tag, elementId, layer = "body") {
-  const [x0el, y0el, x1el, y1el] = locs;
-  const resW = locationResolution(x0el, defaultResolution.width);
-  const resH = locationResolution(y0el, defaultResolution.height);
-  boxes.push({
-    kind,
-    tag,
-    elementId,
-    layer,
-    x0: parseInt(x0el.getAttribute("value") ?? "0", 10),
-    y0: parseInt(y0el.getAttribute("value") ?? "0", 10),
-    x1: parseInt(x1el.getAttribute("value") ?? "0", 10),
-    y1: parseInt(y1el.getAttribute("value") ?? "0", 10),
-    resW,
-    resH,
-  });
+  boxes.push({ kind, tag, elementId, layer, ...locationBlockBox(locs, defaultResolution) });
+}
+
+/** A box's quadrilateral in image pixels, or null for an upright box. */
+function boxPixelQuad(b, img) {
+  return b.quad?.map(([x, y]) => [(x / b.resW) * img.naturalWidth, (y / b.resH) * img.naturalHeight]) ?? null;
+}
+
+function pointInPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 function collectListVirtualTextBoxes(list, defaultResolution, boxes, elementIds) {
@@ -11783,9 +11801,19 @@ function isCellToken(tag) {
   return CELL_TOKENS.has(tag);
 }
 
+/**
+ * An element's location block: four <location>s (x0 y0 x1 y1, top-left and bottom-right of an upright box), or
+ * eight (x0 y0 … x3 y3, the corners of a quadrilateral, clockwise from the top-left of its text, so they also say
+ * which way the text runs). Any other count is not a location block.
+ */
+function isLocationBlock(locs) {
+  return locs.length === 4 || locs.length === 8;
+}
+
 /** @returns {{ locs: Element[], nextIndex: number } | null} */
 function parseElementHeadAt(nodes, startIdx) {
   const locs = [];
+  let afterFour = null; // where a 4-location head ends, should no fifth to eighth follow
   let i = startIdx;
   while (i < nodes.length) {
     const node = nodes[i];
@@ -11797,7 +11825,8 @@ function parseElementHeadAt(nodes, startIdx) {
     if (tag === "location") {
       locs.push(node);
       i += 1;
-      if (locs.length === 4) return { locs, nextIndex: i };
+      if (locs.length === 4) afterFour = i;
+      if (locs.length === 8) return { locs, nextIndex: i };
       continue;
     }
     if (locs.length) break;
@@ -11807,7 +11836,7 @@ function parseElementHeadAt(nodes, startIdx) {
     }
     break;
   }
-  return locs.length === 4 ? { locs, nextIndex: i } : null;
+  return afterFour == null ? null : { locs: locs.slice(0, 4), nextIndex: afterFour };
 }
 
 function walkElements(nodes, fn) {
@@ -11835,6 +11864,11 @@ function findNearestLocatedBox(el, elementIds, boxById) {
     node = node.parentElement;
   }
   return null;
+}
+
+/** A <location>'s coordinate on its axis: negative, or not less than the axis' resolution, off the page. */
+function locationValue(loc) {
+  return parseInt(loc.getAttribute("value") ?? "0", 10);
 }
 
 function locationResolution(el, axisDefault) {
@@ -12461,7 +12495,9 @@ function hitTestBoxes(boxes, img, x, y) {
   let bestArea = Infinity;
   for (const b of boxes) {
     const { x: bx, y: by, w, h, area } = boxPixelRect(b, img);
-    if (x >= bx && x <= bx + w && y >= by && y <= by + h && area < bestArea) {
+    const quad = boxPixelQuad(b, img);
+    const inside = quad ? pointInPolygon(x, y, quad) : x >= bx && x <= bx + w && y >= by && y <= by + h;
+    if (inside && area < bestArea) {
       best = b;
       bestArea = area;
     }
@@ -12487,21 +12523,38 @@ function buildOverlay(img, boxes, captionLinks = [], xrefLinks = [], readingOrde
 
   for (const b of sortedOverlayBoxes(boxes)) {
     const { x, y, w, h } = boxPixelRect(b, img);
+    const quad = boxPixelQuad(b, img);
     const cls = bboxClassForKind(b.kind);
     const kindClass = kindClassForTag(b.kind);
     const layerClass = layerClassForValue(b.layer ?? "body");
 
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", quad ? "polygon" : "rect");
     rect.setAttribute(
       "class",
-      `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""}`,
+      `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""}${quad ? " bbox-quad" : ""}`,
     );
-    rect.setAttribute("x", String(x));
-    rect.setAttribute("y", String(y));
-    rect.setAttribute("width", String(Math.max(w, 1)));
-    rect.setAttribute("height", String(Math.max(h, 1)));
+    if (quad) {
+      rect.setAttribute("points", quad.map((p) => p.join(",")).join(" "));
+    } else {
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", String(y));
+      rect.setAttribute("width", String(Math.max(w, 1)));
+      rect.setAttribute("height", String(Math.max(h, 1)));
+    }
     rect.setAttribute("data-element-id", b.elementId);
     svg.appendChild(rect);
+    // Where the text starts and which way it runs: a tick along its top edge, from its first corner.
+    if (quad) {
+      const [[ax, ay], [bx, by]] = quad;
+      const tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      tick.setAttribute("class", `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""} bbox-quad-start`);
+      tick.setAttribute("x1", String(ax));
+      tick.setAttribute("y1", String(ay));
+      tick.setAttribute("x2", String(ax + (bx - ax) * 0.15));
+      tick.setAttribute("y2", String(ay + (by - ay) * 0.15));
+      tick.setAttribute("data-element-id", b.elementId);
+      svg.appendChild(tick);
+    }
   }
 
   appendFragmentNavButtons(svg, img, fragmentNavItems);
@@ -13709,6 +13762,53 @@ function buildRenderedView(segment, elementIds, { joins = null, pageNum = 0 } = 
   return root;
 }
 
+/**
+ * Puts each quadrilateral slot of a Paged page exactly onto its quadrilateral, perspective included: the CSS lays
+ * the slot out (its size and an average parallelogram, see .paged-el-slot-quad), and this maps that box's corners
+ * onto the quadrilateral's. The mapping is in pixels, so it is worked out again whenever the page changes size.
+ */
+const quadSlotObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) layoutQuadSlots(target);
+});
+
+function layoutQuadSlots(canvas) {
+  const cw = canvas.clientWidth;
+  const ch = canvas.clientHeight;
+  if (!cw || !ch) return;
+  for (const slot of canvas.querySelectorAll(".paged-el-slot-quad")) {
+    const w = slot.offsetWidth;
+    const h = slot.offsetHeight;
+    if (!slot.pagedQuad || !w || !h) continue;
+    const corners = slot.pagedQuad.map(([fx, fy]) => [fx * cw - slot.offsetLeft, fy * ch - slot.offsetTop]);
+    slot.style.transformOrigin = "0 0";
+    slot.style.transform = rectToQuadMatrix3d(w, h, corners);
+  }
+}
+
+/** The CSS matrix3d() that takes the box (0, 0)–(w, h) onto the quadrilateral: its corners clockwise from (0, 0). */
+function rectToQuadMatrix3d(w, h, [[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+  // The unit square onto the quadrilateral (Heckbert), then the box onto the unit square.
+  const dx3 = x0 - x1 + x2 - x3;
+  const dy3 = y0 - y1 + y2 - y3;
+  let g = 0;
+  let k = 0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+    const dx1 = x1 - x2;
+    const dx2 = x3 - x2;
+    const dy1 = y1 - y2;
+    const dy2 = y3 - y2;
+    const det = dx1 * dy2 - dx2 * dy1;
+    g = (dx3 * dy2 - dx2 * dy3) / det;
+    k = (dx1 * dy3 - dx3 * dy1) / det;
+  }
+  const a = (x1 - x0 + g * x1) / w;
+  const b = (x3 - x0 + k * x3) / h;
+  const d = (y1 - y0 + g * y1) / w;
+  const e = (y3 - y0 + k * y3) / h;
+  const m = [a, d, 0, g / w, b, e, 0, k / h, 0, 0, 1, 0, x0, y0, 0, 1];
+  return `matrix3d(${m.join(", ")})`;
+}
+
 /** A page without markup comes out blank: a page of the page's size with nothing on it. */
 function buildPagedView(segment, elementIds, boxes, defaultResolution) {
   const boxById = new Map(boxes.map((b) => [b.elementId, b]));
@@ -13725,10 +13825,27 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
     const slot = document.createElement("div");
     slot.className = "paged-el-slot";
     slot.setAttribute("data-element-id", elementId);
-    slot.style.left = `${(box.x0 / box.resW) * 100}%`;
-    slot.style.top = `${(box.y0 / box.resH) * 100}%`;
-    slot.style.width = `${((box.x1 - box.x0) / box.resW) * 100}%`;
-    slot.style.height = `${((box.y1 - box.y0) / box.resH) * 100}%`;
+    if (box.quad) {
+      // Its centre, top edge and left-to-right side as fractions of the page, each edge the average of the two
+      // opposite ones; the CSS works out the slot's turn, slant and size (see .paged-el-slot-quad).
+      const [p0, p1, p2, p3] = box.quad.map(([x, y]) => [x / box.resW, y / box.resH]);
+      const vars = {
+        cx: (p0[0] + p1[0] + p2[0] + p3[0]) / 4,
+        cy: (p0[1] + p1[1] + p2[1] + p3[1]) / 4,
+        tx: (p1[0] - p0[0] + p2[0] - p3[0]) / 2,
+        ty: (p1[1] - p0[1] + p2[1] - p3[1]) / 2,
+        sx: (p3[0] - p0[0] + p2[0] - p1[0]) / 2,
+        sy: (p3[1] - p0[1] + p2[1] - p1[1]) / 2,
+      };
+      slot.classList.add("paged-el-slot-quad");
+      for (const [k, v] of Object.entries(vars)) slot.style.setProperty(`--q-${k}`, String(v));
+      slot.pagedQuad = [p0, p1, p2, p3];
+    } else {
+      slot.style.left = `${(box.x0 / box.resW) * 100}%`;
+      slot.style.top = `${(box.y0 / box.resH) * 100}%`;
+      slot.style.width = `${((box.x1 - box.x0) / box.resW) * 100}%`;
+      slot.style.height = `${((box.y1 - box.y0) / box.resH) * 100}%`;
+    }
     const layer = node?.getAttribute?.("data-doclang-layer");
     // Mirror the layer onto the slot itself (not just the element it wraps) so the
     // show/hide-furniture/background CSS below can hide the whole slot — including its
@@ -13906,6 +14023,7 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
   // Initial fit happens synchronously via fitPagedCanvas(), called by renderPage()
   // right after this canvas is appended to the DOM (and again whenever the canvas
   // is resized or its aspect ratio is corrected once the real page image loads).
+  if (canvas.querySelector(".paged-el-slot-quad")) quadSlotObserver.observe(canvas);
 
   return canvas;
 }
@@ -13925,6 +14043,21 @@ const SLOT_FIT_CACHE_MAX = 4000;
 function fitSlotContent(slot) {
   const content = slot.firstElementChild;
   if (!content) return;
+  // A turned or slanted slot is measured upright: on screen, its box and its text's would be their upright bounds.
+  if (slot.classList.contains("paged-el-slot-quad")) {
+    const placed = slot.style.transform;
+    slot.style.transform = "none";
+    try {
+      fitSlotContentUpright(slot, content);
+    } finally {
+      slot.style.transform = placed;
+    }
+    return;
+  }
+  fitSlotContentUpright(slot, content);
+}
+
+function fitSlotContentUpright(slot, content) {
   const slotRect = slot.getBoundingClientRect();
   const targetW = slotRect.width;
   const targetH = slotRect.height;

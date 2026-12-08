@@ -1955,6 +1955,29 @@ body.pane-drag-active .pane-splitter {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+/*
+ * An element located by a quadrilateral: laid out upright at the size of its text (as wide as its top edge, as high
+ * as the distance between its top and bottom edges), then turned and slanted onto the page around its centre. A
+ * quadrilateral that is not a parallelogram (a page in perspective) is taken as its average parallelogram. Its
+ * centre and edges (--q-*) are fractions of the page, from buildPagedView().
+ */
+.paged-el-slot.paged-el-slot-quad {
+  --q-tw: calc(var(--q-tx) * 100cqw);
+  --q-th: calc(var(--q-ty) * 100cqh);
+  --q-sw: calc(var(--q-sx) * 100cqw);
+  --q-sh: calc(var(--q-sy) * 100cqh);
+  --q-turn: atan2(var(--q-th), var(--q-tw));
+  --q-slant: calc(90deg + var(--q-turn) - atan2(var(--q-sh), var(--q-sw)));
+  --q-w: hypot(var(--q-tw), var(--q-th));
+  --q-h: calc(hypot(var(--q-sw), var(--q-sh)) * cos(var(--q-slant)));
+  left: calc(var(--q-cx) * 100% - var(--q-w) / 2);
+  top: calc(var(--q-cy) * 100% - var(--q-h) / 2);
+  width: var(--q-w);
+  height: var(--q-h);
+  transform-origin: center;
+  transform: rotate(var(--q-turn)) skewX(var(--q-slant));
+}
+
 /* Inline wrappers (formula/code/marker nested in running text) must stay inline, as in
    the pageless view; forcing flow-root on them would break the line around them. */
 .paged-el-slot .rendered-el:not(.rendered-formula-inline, code, .rendered-marker, .rendered-inline, .rendered-inline *) {
@@ -2515,7 +2538,7 @@ button.validation-issue:focus-visible {
 }
 
 /* With the heatmap on, the regular overlay steps back to thin outlines so the heat reads. */
-#page-pane.token-lens.token-heat .overlay rect.bbox:not(.selected) {
+#page-pane.token-lens.token-heat .overlay :is(rect, polygon).bbox:not(.selected) {
   fill: none !important;
   stroke-width: 1;
   stroke-opacity: 0.45;
@@ -3162,29 +3185,29 @@ pre.markup {
   overflow: hidden;
 }
 
-.overlay rect.bbox.bbox-hidden,
+.overlay :is(rect, polygon).bbox.bbox-hidden,
 .overlay .overlay-badge.bbox-hidden {
   display: none;
 }
 
-.overlay rect.bbox {
+.overlay :is(rect, polygon).bbox {
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
 
-.overlay rect.bbox.selected {
+.overlay :is(rect, polygon).bbox.selected {
   fill: color-mix(in srgb, var(--kind-stroke, var(--accent)) 30%, transparent) !important;
   stroke-width: 3.5;
   filter: drop-shadow(0 0 3px color-mix(in srgb, var(--kind-stroke, var(--accent)) 60%, transparent));
 }
 
-.overlay rect.bbox.related:not(.selected) {
+.overlay :is(rect, polygon).bbox.related:not(.selected) {
   fill: color-mix(in srgb, var(--kind-stroke, var(--accent)) 30%, transparent) !important;
 }
 
-.overlay rect.bbox.layer-furniture,
-.overlay rect.bbox.layer-background {
+.overlay :is(rect, polygon).bbox.layer-furniture,
+.overlay :is(rect, polygon).bbox.layer-background {
   fill: url(#layer-hatch) !important;
   stroke: color-mix(in srgb, var(--kind-stroke, var(--muted)) 50%, transparent);
 }
@@ -3194,14 +3217,26 @@ pre.markup {
   fill-opacity: 0.06;
 }
 
-.overlay rect.bbox.layer-furniture.selected,
-.overlay rect.bbox.layer-background.selected {
+.overlay :is(rect, polygon).bbox.layer-furniture.selected,
+.overlay :is(rect, polygon).bbox.layer-background.selected {
   fill: color-mix(in srgb, var(--kind-stroke, var(--accent)) 22%, transparent) !important;
 }
 
-.overlay rect.bbox.layer-furniture.related:not(.selected),
-.overlay rect.bbox.layer-background.related:not(.selected) {
+.overlay :is(rect, polygon).bbox.layer-furniture.related:not(.selected),
+.overlay :is(rect, polygon).bbox.layer-background.related:not(.selected) {
   fill: color-mix(in srgb, var(--kind-stroke, var(--accent)) 18%, transparent) !important;
+}
+
+/* where a quadrilateral's text starts, and which way it runs */
+.overlay line.bbox.bbox-quad-start {
+  stroke-width: 6;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.overlay line.bbox.bbox-hidden {
+  display: none;
 }
 
 /* text */
@@ -3929,7 +3964,7 @@ li.has-marker > .rendered-li-body {
 
 /* On a Paged page, the chip is the page's: it scales with it, not with the interface (a small page, a small chip). */
 .paged-canvas {
-  container-type: inline-size;
+  container-type: size; /* its height too, for a quadrilateral slot's geometry (.paged-el-slot-quad) */
 }
 
 .paged-el-slot > :is(.picture-chip, .code-chip) {
@@ -4816,7 +4851,7 @@ figure:has(> .rendered-picture-description) > img {
   pointer-events: none;
 }
 
-.overlay rect.bbox.thread-pending {
+.overlay :is(rect, polygon).bbox.thread-pending {
   stroke: var(--accent) !important;
   stroke-width: 4;
   stroke-dasharray: 6 4;
