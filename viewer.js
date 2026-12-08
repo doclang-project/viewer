@@ -14160,7 +14160,7 @@ function renderBlockElement(el, elementIds, ctx) {
     }
     case "footnote": {
       const aside = document.createElement("aside");
-      appendRenderedBody(aside, el, elementIds, { inline: false });
+      appendRenderedBody(aside, el, elementIds, { inline: true });
       return wrapRendered(el, aside, elementId);
     }
     case "page_header": {
@@ -14261,6 +14261,8 @@ function isTextBlockBody(el) {
 }
 
 function appendRenderedBody(parent, el, elementIds, ctx) {
+  // A text block's body is running text: text-like elements nested in it flow inline (e.g. a link in a footnote).
+  if (!ctx.inline && WS_RAW_TEXT_TAGS.has(localName(el))) ctx = { ...ctx, inline: true };
   const nodes = [...el.childNodes];
   let i = skipElementHeadNodes(nodes, 0);
   // The element head is read as if removed: the whitespace around it is still there.
