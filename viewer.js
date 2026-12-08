@@ -11056,7 +11056,8 @@ function findVirtualTextHost(xmlEl) {
 /**
  * Selection unit inside a `<track>`: a cue block is its `<bdiv/>` plus everything up
  * to the next sibling `<bdiv/>` (spec: Tracks), so any node in it resolves to that
- * `<bdiv/>`. The `<cover>` is its own unit; the track's head resolves normally.
+ * `<bdiv/>`. The `<cover>` and the semantic elements of a turn are units of their
+ * own; the track's head resolves normally.
  */
 function findTrackSelectionHost(xmlEl) {
   let child = xmlEl;
@@ -11065,6 +11066,8 @@ function findTrackSelectionHost(xmlEl) {
   }
   if (!child.parentNode) return null;
   if (child.nodeType === Node.ELEMENT_NODE && localName(child) === "cover") return child;
+  // Semantic elements of a transcript turn are units of their own, as in a list item.
+  if (child.nodeType === Node.ELEMENT_NODE && isSemanticElement(child) && !HEAD_TAGS.has(localName(child))) return null;
   for (let n = child; n; n = n.previousSibling) {
     if (n.nodeType === Node.ELEMENT_NODE && localName(n) === "bdiv") return n;
   }
@@ -14830,7 +14833,7 @@ function appendPictureBodyContent(container, nodes, startIdx, elementIds) {
 }
 
 /* ------------------------------------------------------------------ *
- * <track> — time-aligned media transcript (PR doclang#175).
+ * <track> — cue blocks, timed or not: a media transcript, a conversation (DocLang 0.11).
  * Barebones widget: native <video> + a derived chapter index + a
  * collapsible transcript. Cue blocks drive both; whole-track media is
  * resolved by track order (see buildTrackMedia).
@@ -14929,9 +14932,10 @@ function framesFirstAtSameTime(cues) {
   return out;
 }
 
-function trackFrameUri(frameEl) {
-  if (!frameEl) return null;
-  const src = childElements(frameEl).find((c) => localName(c) === "src");
+/** The `<src>` URI of a track's `<cover>`, `<frame>` or `<audio>`. */
+function trackSrcUri(partEl) {
+  if (!partEl) return null;
+  const src = childElements(partEl).find((c) => localName(c) === "src");
   return src?.getAttribute("uri")?.trim() || null;
 }
 
@@ -14987,7 +14991,9 @@ function trackCuePayload(cue) {
       voiceName = node.textContent.trim().replace(/\s+/g, " ");
       continue;
     }
-    buf += nodeToVttInline(node);
+    if (isVirtualTextSkippableNode(node)) continue;
+    const isBlock = node.nodeType === Node.ELEMENT_NODE && RENDER_BLOCK_TAGS.has(localName(node));
+    buf += isBlock ? ` ${nodeToVttInline(node)} ` : nodeToVttInline(node);
   }
   flush();
   return lines.join("\n");
@@ -14995,18 +15001,22 @@ function trackCuePayload(cue) {
 
 /** @returns {string | null} WebVTT document, or null if no timed text. */
 function trackCuesToWebVTT(cues) {
-  const timed = cues.map((cue) => ({
-    start: trackTimestampSeconds(cue.startEls),
-    end: trackTimestampSeconds(cue.endEls),
-    payload: trackCuePayload(cue),
-  }));
+  // Untimed cue blocks have no place on the timeline; the others need not be in order (spec, Annex C).
+  const timed = cues
+    .map((cue) => ({
+      start: trackTimestampSeconds(cue.startEls),
+      end: trackTimestampSeconds(cue.endEls),
+      payload: trackCuePayload(cue),
+    }))
+    .filter((cue) => Number.isFinite(cue.start))
+    .sort((a, b) => a.start - b.start);
   const GAP = 0.001; // keep a hair before the next cue so a seek to a
                      // shared boundary never lights up two cues at once
   const out = ["WEBVTT", ""];
   let any = false;
   timed.forEach((cue, i) => {
-    if (!Number.isFinite(cue.start) || !cue.payload) return;
-    const next = timed.slice(i + 1).find((c) => Number.isFinite(c.start) && c.start > cue.start);
+    if (!cue.payload) return;
+    const next = timed.slice(i + 1).find((c) => c.start > cue.start);
     let end = cue.end;
     if (!Number.isFinite(end) || end <= cue.start) {
       end = next ? next.start : cue.start + 4;
@@ -15037,8 +15047,14 @@ function makeTrackSeeker(video, enabled) {
   };
 }
 
+/** Entries with a start time, in order of it: cue blocks may have none, and need not be in order (spec, Annex C). */
+function timedInOrder(entries) {
+  return entries.filter((e) => Number.isFinite(e.start)).sort((a, b) => a.start - b.start);
+}
+
 /** Highlight the chapter button whose start time contains the playhead. */
 function wireActiveChapter(video, entries) {
+  entries = timedInOrder(entries);
   if (!entries.length) return;
   let active = -1;
   const update = () => {
@@ -15065,6 +15081,7 @@ function wireActiveChapter(video, entries) {
 
 /** Mark the frame on screen: the last scene (frame) that starts at or before the playhead. */
 function wireActiveScene(media, entries) {
+  entries = timedInOrder(entries);
   if (!entries.length) return;
   let active = -1;
   const update = () => {
@@ -15089,12 +15106,13 @@ function wireActiveScene(media, entries) {
  * the transcript's own scroll box (never scrolls the page/reading pane).
  */
 function wireActiveTranscriptRow(media, entries, scrollBox) {
+  entries = timedInOrder(entries);
   if (!entries.length) return;
   for (let i = 0; i < entries.length; i += 1) {
     const e = entries[i];
     let end = e.end;
     if (!Number.isFinite(end) || end <= e.start) {
-      const next = entries.slice(i + 1).find((n) => Number.isFinite(n.start) && n.start > e.start);
+      const next = entries.slice(i + 1).find((n) => n.start > e.start);
       end = next ? next.start : e.start + 4;
     }
     e.effEnd = end;
@@ -15183,32 +15201,54 @@ function scrollRowIntoView(row, box) {
   box.scrollTop = Math.max(0, rowTop - (box.clientHeight - rowRect.height) / 2);
 }
 
-function appendTrackTurns(container, cue, elementIds) {
-  let para = null;
-  const flush = () => {
-    if (para && para.textContent.trim()) container.appendChild(para);
-    para = null;
-  };
-  const ensure = () => {
-    if (!para) {
-      para = document.createElement("p");
-      para.className = "rendered-track-turn";
-    }
-    return para;
-  };
-  for (const node of cue.turns) {
+/** Transcript turns of a cue block: each an optional <voice> and the content up to the next one. */
+function splitTrackTurns(nodes) {
+  const turns = [];
+  let turn = null;
+  for (const node of nodes) {
     if (node.nodeType === Node.ELEMENT_NODE && localName(node) === "voice") {
-      flush();
-      const label = document.createElement("b");
-      label.className = "rendered-track-voice";
-      appendRenderedBody(label, node, elementIds, { inline: true });
-      ensure().appendChild(label);
-      para.appendChild(document.createTextNode(" "));
+      turn = { voiceEl: node, nodes: [] };
+      turns.push(turn);
       continue;
     }
-    appendRenderedNode(ensure(), node, elementIds, { inline: true });
+    if (!turn) {
+      turn = { voiceEl: null, nodes: [] };
+      turns.push(turn);
+    }
+    turn.nodes.push(node);
   }
-  flush();
+  return turns;
+}
+
+/**
+ * A turn's content is, as in a list item, a virtual <text> (an optional element head and
+ * running text) or semantic elements. Running text stays one paragraph with the voice
+ * leading it; block content goes below the voice.
+ */
+function appendTrackTurns(container, cue, elementIds) {
+  for (const { voiceEl, nodes } of splitTrackTurns(cue.turns)) {
+    const hasContent = sliceHasMarkupContent(nodes.filter((n) => !isVirtualTextSkippableNode(n)));
+    if (!voiceEl && !hasContent) continue;
+    let voice = null;
+    if (voiceEl) {
+      voice = document.createElement("b");
+      voice.className = "rendered-track-voice";
+      appendRenderedBody(voice, voiceEl, elementIds, { inline: true });
+    }
+    const content = hasContent ? renderVirtualTextInner(nodes, elementIds) : null;
+    if (!content || content.localName === "p") {
+      const para = content ?? document.createElement("p");
+      para.classList.add("rendered-track-turn");
+      if (voice) para.prepend(voice, document.createTextNode(" "));
+      container.appendChild(para);
+      continue;
+    }
+    const turn = document.createElement("div");
+    turn.className = "rendered-track-turn is-block";
+    if (voice) turn.appendChild(voice);
+    turn.appendChild(content);
+    container.appendChild(turn);
+  }
 }
 
 function renderTrack(el, elementIds) {
@@ -15273,7 +15313,7 @@ function renderTrack(el, elementIds) {
   if (videoUrl) {
     mediaEl.playsInline = true;
     const posterCue = cues.find((c) => c.frameEl);
-    const posterUri = posterCue ? resolveArchiveUri(trackFrameUri(posterCue.frameEl)) : null;
+    const posterUri = posterCue ? resolveArchiveUri(trackSrcUri(posterCue.frameEl)) : null;
     if (posterUri) mediaEl.poster = posterUri;
     if (media?.vttUrl) {
       const textTrack = document.createElement("track");
@@ -15327,12 +15367,11 @@ function renderTrack(el, elementIds) {
    * transcript timecodes, transcript rows) across all three variants: seek the
    * media if there is any, and always bring the matching transcript row into
    * view with a brief flash so the jump is visible without a playhead.
+   * A cue block without a start time has no place to seek to (spec: Timing).
    */
-  const revealCue = (seconds) => {
-    if (mediaUrl) seekTo(seconds);
-    const entry = rowEntries.find(
-      (e) => Number.isFinite(e.start) && Math.abs(e.start - seconds) < 0.001,
-    );
+  const revealCue = (cue) => {
+    if (mediaUrl && Number.isFinite(cue.start)) seekTo(cue.start);
+    const entry = rowEntries.find((e) => e.cue === cue);
     if (!entry) return;
     details.open = true;
     scrollRowIntoView(entry.row, body);
@@ -15340,6 +15379,43 @@ function renderTrack(el, elementIds) {
     clearTimeout(entry.pulseTimer);
     entry.pulseTimer = setTimeout(() => entry.row.classList.remove("is-cue-target"), 1100);
   };
+
+  /*
+   * A cue block's own <audio> clip: its recording, timed or not (spec: Tracks). One clip
+   * plays at a time, and never together with the track's player.
+   */
+  const clip = { audio: null, btn: null };
+  const stopClip = () => {
+    if (!clip.audio) return;
+    clip.audio.pause();
+    clip.btn.textContent = "▶";
+    clip.btn.setAttribute("aria-pressed", "false");
+    clip.audio = clip.btn = null;
+  };
+  const makeClipButton = (uri) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "rendered-track-time-btn rendered-track-clip-btn";
+    btn.textContent = "▶";
+    btn.title = "Play the recording of this cue block";
+    btn.setAttribute("aria-label", btn.title);
+    btn.setAttribute("aria-pressed", "false");
+    btn.addEventListener("click", () => {
+      const wasPlaying = clip.btn === btn;
+      stopClip();
+      if (wasPlaying) return;
+      mediaEl.pause();
+      const audio = new Audio(uri);
+      clip.audio = audio;
+      clip.btn = btn;
+      btn.textContent = "■";
+      btn.setAttribute("aria-pressed", "true");
+      audio.addEventListener("ended", () => { if (clip.audio === audio) stopClip(); });
+      audio.play()?.catch(() => { if (clip.audio === audio) stopClip(); });
+    });
+    return btn;
+  };
+  mediaEl.addEventListener("play", stopClip);
 
   const chapterCues = cues.filter((c) => c.chapterEl);
   const chapterEntries = [];
@@ -15357,7 +15433,7 @@ function renderTrack(el, elementIds) {
       btn.type = "button";
       btn.className = "rendered-track-chapter";
 
-      const thumbUri = cue.frameEl ? resolveArchiveUri(trackFrameUri(cue.frameEl)) : null;
+      const thumbUri = cue.frameEl ? resolveArchiveUri(trackSrcUri(cue.frameEl)) : null;
       if (thumbUri) {
         const img = document.createElement("img");
         img.className = "rendered-track-thumb";
@@ -15367,10 +15443,12 @@ function renderTrack(el, elementIds) {
         btn.appendChild(img);
       }
 
-      const time = document.createElement("span");
-      time.className = "rendered-track-time";
-      time.textContent = formatTrackTime(cue.start);
-      btn.appendChild(time);
+      if (Number.isFinite(cue.start)) {
+        const time = document.createElement("span");
+        time.className = "rendered-track-time";
+        time.textContent = formatTrackTime(cue.start);
+        btn.appendChild(time);
+      }
 
       const name = document.createElement("span");
       name.className = "rendered-track-chapter-name";
@@ -15378,13 +15456,13 @@ function renderTrack(el, elementIds) {
       btn.appendChild(name);
 
       btn.addEventListener("click", () => {
-        revealCue(cue.start);
+        revealCue(cue);
         const cueId = elementIds.get(cue.bdivEl);
         if (cueId) selectElement(cueId);
       });
       li.appendChild(btn);
       list.appendChild(li);
-      chapterEntries.push({ start: cue.start ?? 0, btn });
+      chapterEntries.push({ start: cue.start, btn });
     }
     figure.appendChild(list);
     wireActiveChapter(mediaEl, chapterEntries);
@@ -15396,35 +15474,39 @@ function renderTrack(el, elementIds) {
     row.className = "rendered-el rendered-track-cue";
     const cueId = elementIds.get(cue.bdivEl);
     if (cueId) row.setAttribute("data-element-id", cueId);
-    row.trackSeek = () => revealCue(cue.start);
+    row.trackSeek = () => revealCue(cue);
     // Click anywhere on the row navigates — but leave text selection and any
     // nested control (the timecode button) to do their own thing.
     row.addEventListener("click", (e) => {
       if (e.target.closest("button, a")) return;
       if (!window.getSelection()?.isCollapsed) return;
-      revealCue(cue.start);
+      revealCue(cue);
     });
 
-    const time = document.createElement("button");
-    time.type = "button";
-    time.className = "rendered-track-time rendered-track-time-btn";
-    time.textContent = formatTrackTime(cue.start);
-    time.addEventListener("click", () => revealCue(cue.start));
-    row.appendChild(time);
+    if (Number.isFinite(cue.start)) {
+      const time = document.createElement("button");
+      time.type = "button";
+      time.className = "rendered-track-time rendered-track-time-btn";
+      time.textContent = formatTrackTime(cue.start);
+      time.addEventListener("click", () => revealCue(cue));
+      row.appendChild(time);
+    }
+    const clipUri = cue.audioEl ? resolveArchiveUri(trackSrcUri(cue.audioEl)) : null;
+    if (clipUri) row.appendChild(makeClipButton(clipUri));
 
     const turns = document.createElement("div");
     turns.className = "rendered-track-turns";
     // Storyboard: a cue's frame opens a scene, the text up to the next frame is what is said over it.
-    const frameUri = cue.frameEl ? resolveArchiveUri(trackFrameUri(cue.frameEl)) : null;
+    const frameUri = cue.frameEl ? resolveArchiveUri(trackSrcUri(cue.frameEl)) : null;
     if (frameUri) {
       row.classList.add("has-frame");
       const img = document.createElement("img");
       img.className = "rendered-track-frame";
       img.src = frameUri;
-      img.alt = `Frame at ${formatTrackTime(cue.start)}`;
+      img.alt = Number.isFinite(cue.start) ? `Frame at ${formatTrackTime(cue.start)}` : "Frame";
       img.loading = "lazy";
       turns.appendChild(img);
-      sceneEntries.push({ start: cue.start ?? 0, row });
+      sceneEntries.push({ start: cue.start, row });
     }
     if (cue.chapterEl) {
       const ch = document.createElement("p");
@@ -15437,7 +15519,7 @@ function renderTrack(el, elementIds) {
     row.appendChild(turns);
 
     body.appendChild(row);
-    rowEntries.push({ start: cue.start, end: cue.end, row, elementId: elementIds.get(cue.bdivEl) });
+    rowEntries.push({ cue, start: cue.start, end: cue.end, row, elementId: elementIds.get(cue.bdivEl) });
   }
   details.appendChild(body);
   figure.appendChild(details);
@@ -15473,6 +15555,7 @@ function renderTrack(el, elementIds) {
       fallback.src = audioUrl;
       mediaEl.replaceWith(fallback);
       mediaEl = fallback;
+      fallback.addEventListener("play", stopClip);
       seekTo = makeTrackSeeker(fallback, true);
       wireActiveChapter(fallback, chapterEntries);
       wireActiveTranscriptRow(fallback, rowEntries, body);
@@ -15484,6 +15567,17 @@ function renderTrack(el, elementIds) {
 }
 
 function renderVirtualTextBlock(hostEl, contentNodes, elementIds) {
+  const wrap = document.createElement("div");
+  wrap.className = "rendered-el rendered-text rendered-el-virtual-text";
+  const elementId = elementIds.get(hostEl);
+  if (elementId) wrap.setAttribute("data-element-id", elementId);
+  applyElementLayerAttr(hostEl, wrap);
+  wrap.appendChild(renderVirtualTextInner(contentNodes, elementIds));
+  return wrap;
+}
+
+/** Content of a virtual <text>, or semantic elements: a <p> if it all runs inline, else a <div> of blocks. */
+function renderVirtualTextInner(contentNodes, elementIds) {
   // Anything inlinable among running text stays inline, as in an explicit <text>.
   const hasRunningText = contentNodes.some((n) => isTextLikeNode(n) && !isWhitespaceOnlyText(n));
   const isBlock = (n) =>
@@ -15500,13 +15594,7 @@ function renderVirtualTextBlock(hostEl, contentNodes, elementIds) {
       appendRenderedNode(inner, node, elementIds, { inline: true });
     }
   }
-  const wrap = document.createElement("div");
-  wrap.className = "rendered-el rendered-text rendered-el-virtual-text";
-  const elementId = elementIds.get(hostEl);
-  if (elementId) wrap.setAttribute("data-element-id", elementId);
-  applyElementLayerAttr(hostEl, wrap);
-  wrap.appendChild(inner);
-  return wrap;
+  return inner;
 }
 
 /** @returns {{ ldiv: Element, li: HTMLLIElement }[]} */
