@@ -4256,6 +4256,7 @@ figure:has(> .rendered-picture-description) > img {
 }
 
 .rendered-track-time-btn {
+  align-self: flex-start;
   padding: 0.1rem 0.3rem;
   background: none;
   border: 1px solid transparent;
@@ -4266,6 +4267,14 @@ figure:has(> .rendered-picture-description) > img {
 .rendered-track-time-btn:hover:not(:disabled) {
   border-color: var(--border);
   color: var(--text);
+}
+
+.rendered-track-clip-btn {
+  color: var(--kind-track);
+}
+
+.rendered-track-clip-btn[aria-pressed="true"] {
+  border-color: var(--kind-track);
 }
 
 .rendered-track-chapter-name {
@@ -4358,6 +4367,16 @@ figure:has(> .rendered-picture-description) > img {
 .rendered-track-voice {
   margin-right: 0.35rem;
   color: var(--text);
+}
+
+/* A turn of semantic elements (or a virtual text with blocks): the voice heads it, the blocks follow. */
+.rendered-track-turn.is-block > .rendered-track-voice {
+  display: block;
+  margin-bottom: 0.15rem;
+}
+
+.rendered-track-turn.is-block > div > * + * {
+  margin-top: 0.35rem;
 }
 
 /* Storyboard: each frame opens a scene; what follows until the next frame is said over it. */
