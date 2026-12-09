@@ -4094,6 +4094,30 @@ figure:has(> .rendered-picture-description) > img {
   border-radius: 0.25rem;
 }
 
+/* A crop of a quadrilateral's upright bounds, with the quadrilateral marked as on the page view. */
+.rendered-picture-quad {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.rendered-picture-quad > svg {
+  position: absolute;
+  inset: 1px; /* inside the image's border */
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.rendered-picture-quad polygon {
+  fill: color-mix(in srgb, var(--kind-picture) 14%, transparent);
+  stroke: var(--kind-picture);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
 .rendered-doc figure img.rendered-picture-unavailable {
   display: inline-block;
   min-width: 3rem;
@@ -4789,6 +4813,30 @@ figure:has(> .rendered-picture-description) > img {
   stroke: var(--accent);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
+}
+
+.overlay .bbox-handle.bbox-handle-start {
+  fill: var(--accent);
+}
+
+/* A circular arrow (no CSS keyword for turning), white-edged to show on any page. */
+.overlay .bbox-handle.bbox-handle-rotate,
+.overlay.is-rotating,
+.overlay.is-rotating * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg stroke='%23fff' stroke-width='4'%3E%3Cpath d='M19 12a7 7 0 1 1-2.05-4.95'/%3E%3Cpath d='M19 4v4h-4'/%3E%3C/g%3E%3Cg stroke='%23000' stroke-width='2'%3E%3Cpath d='M19 12a7 7 0 1 1-2.05-4.95'/%3E%3Cpath d='M19 4v4h-4'/%3E%3C/g%3E%3C/svg%3E") 12 12, grab;
+}
+
+.overlay .bbox-handle-outline,
+.overlay .bbox-handle-stem {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.overlay .bbox-handle-outline {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .inspector-actions {
