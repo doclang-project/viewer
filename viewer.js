@@ -4005,6 +4005,33 @@ function elementTokenSpan(data, el) {
   return { start: own.start, end: stop ?? own.end };
 }
 
+/**
+ * The token ranges that reveal an element as they are written: its own content, after its head and without what the
+ * elements nested in it that reveal on their own hold (`nested`: their spans), such as a caption or the blocks on a
+ * surface. Its reveal pauses while they are written and goes on with its own content after them.
+ */
+function ownRevealSegments(data, el, start, end, nested) {
+  const nodes = [...el.childNodes];
+  const head = nodes.slice(0, skipElementHeadNodes(nodes, 0)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
+  let segs = [[Math.max(start, ...head.map((n) => data.elementTokens.get(n)?.end ?? 0)), end]];
+  for (const [a, b] of nested) {
+    segs = segs.flatMap(([s, e]) => (b <= s || a >= e ? [[s, e]] : [[s, Math.max(s, a)], [Math.min(e, b), e]].filter(([x, y]) => y > x)));
+  }
+  return segs;
+}
+
+/** How much of an element is revealed once `c` tokens are written: of its own content; one with none, whole at `end`. */
+function revealProgress(segs, end, c) {
+  const total = segs.reduce((t, [a, b]) => t + b - a, 0);
+  if (!total) return c >= end ? 1 : 0;
+  return segs.reduce((t, [a, b]) => t + Math.min(b - a, Math.max(0, c - a)), 0) / total;
+}
+
+/** For each item ({el, start, end}, or its whole span apart: spanStart, spanEnd), the spans of the items nested in it. */
+function nestedSpans(items) {
+  return new Map(items.map((it) => [it, items.filter((o) => o !== it && it.el.contains(o.el)).map((o) => [o.spanStart ?? o.start, o.spanEnd ?? o.end])]));
+}
+
 /* ---- DocLang pane: tokens in place ------------------------------------ *
  * While the token lens is on, every line of the source view shows its
  * tokens as coloured spans. Each line is tokenized on its own (DocLang tags
@@ -4368,9 +4395,17 @@ function syncLiveVeil(img) {
   const svg = svgEl("svg", { class: "token-layer live-veil is-replaying", viewBox: `0 0 ${W} ${H}` });
   const mask = svgEl("mask", { id: "live-veil-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H });
   mask.appendChild(svgEl("rect", { x: 0, y: 0, width: W, height: H, fill: "white" }));
+  // As in the trace, an element is not uncovered alongside the elements nested in it: one still open that holds an
+  // element with a box of its own stays veiled until it is closed.
+  const boxed = (state.pageViewOverlay?.boxes ?? []).map((b) => state.idToElement?.get(b.elementId)).filter(Boolean);
+  const open = liveOpenElements();
+  const paused = new Set([...open].filter((el) => boxed.some((o) => o !== el && el.contains(o))));
   for (const b of state.pageViewOverlay?.boxes ?? []) {
+    if (paused.has(state.idToElement?.get(b.elementId))) continue;
+    const q = boxPixelQuad(b, img);
     const r = boxPixelRect(b, img);
-    if (r.w > 0 && r.h > 0) mask.appendChild(svgEl("rect", { x: r.x, y: r.y, width: r.w, height: r.h, fill: "black" }));
+    if (q) mask.appendChild(svgEl("polygon", { points: wipePolygonPoints(q, 1), fill: "black" }));
+    else if (r.w > 0 && r.h > 0) mask.appendChild(svgEl("rect", { x: r.x, y: r.y, width: r.w, height: r.h, fill: "black" }));
   }
   // The bboxes' label badges show over the veil, as in the trace.
   const imgRect = img.getBoundingClientRect();
@@ -4389,6 +4424,16 @@ function syncLiveVeil(img) {
   defs.appendChild(mask);
   svg.append(defs, svgEl("rect", { class: "token-veil", x: 0, y: 0, width: W, height: H, mask: "url(#live-veil-mask)" }));
   img.parentElement.appendChild(svg); // above the bbox overlay; clicks pass through
+}
+
+/** The elements still open at the end of what is written, outermost first (the document's own root left out). */
+function liveOpenElements() {
+  const open = liveSource(fileCatalog[activeFileIndex])?.open ?? 0;
+  const lastElement = (node) => [...node.children].reverse().find((el) => localName(el) !== "page_break") ?? null;
+  const els = new Set();
+  let el = state?.docRoot ? lastElement(state.docRoot) : null;
+  for (let depth = 1; el && depth < open; depth += 1, el = lastElement(el)) els.add(el);
+  return els;
 }
 
 /** The element being written: the innermost one still open at the end of what is written, else the last one. */
@@ -4454,8 +4499,12 @@ function syncTokenLayer(img) {
     if (!span || span.end <= span.start) continue;
     const r = boxPixelRect(b, img);
     if (!(r.w > 0 && r.h > 0)) continue;
-    items.push({ box: b, el, ...r, start: span.start, end: span.end, count: span.end - span.start });
+    const quad = boxPixelQuad(b, img);
+    if (quad) r.area = polygonArea(quad);
+    items.push({ box: b, el, ...r, quad, start: span.start, end: span.end, count: span.end - span.start });
   }
+  const nested = nestedSpans(items);
+  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
   // Heat goes on leaf boxes only: a container's tokens are mostly its children's.
   for (const it of items) {
     it.leaf = !items.some((o) => o !== it && o.area < it.area * 0.95
@@ -4482,18 +4531,25 @@ function syncTokenLayer(img) {
   const unit = W / (img.getBoundingClientRect().width || W); // image pixels per screen pixel
   const fontSize = 10 * unit;
   for (const it of [...items].sort((a, b) => b.area - a.area)) {
-    it.hole = svgEl("rect", { x: it.x, y: it.y, width: it.w, height: 0, fill: "black" });
+    // A quadrilateral is wiped from its top edge along its sides, as its content runs; an upright box from the top.
+    it.hole = it.quad
+      ? svgEl("polygon", { points: wipePolygonPoints(it.quad, 0), fill: "black" })
+      : svgEl("rect", { x: it.x, y: it.y, width: it.w, height: 0, fill: "black" });
     mask.appendChild(it.hole);
     if (!it.leaf) continue;
     const t = hi > lo ? (Math.log(it.density) - lo) / (hi - lo) : 0.5;
-    it.heat = svgEl("rect", { class: "token-heat-cell", x: it.x, y: it.y, width: it.w, height: 0 });
+    it.heat = it.quad
+      ? svgEl("polygon", { class: "token-heat-cell", points: wipePolygonPoints(it.quad, 0) })
+      : svgEl("rect", { class: "token-heat-cell", x: it.x, y: it.y, width: it.w, height: 0 });
     it.heat.style.fillOpacity = String(0.08 + 0.5 * t);
     heatGroup.appendChild(it.heat);
     if (it.w / unit >= TOKEN_BADGE_MIN_SCREEN_PX.w && it.h / unit >= TOKEN_BADGE_MIN_SCREEN_PX.h) {
+      // By the top-right corner: a quadrilateral's own (its second corner), else the box's.
+      const [bx, by] = it.quad ? it.quad[1] : [it.x + it.w, it.y];
       it.badge = svgEl("text", {
         class: "token-badge",
-        x: it.x + it.w - 3 * unit,
-        y: it.y + 2 * unit,
+        x: bx - 3 * unit,
+        y: by + 2 * unit,
         "font-size": fontSize,
         "stroke-width": 3 * unit,
       });
@@ -4532,7 +4588,7 @@ function syncTokenLayer(img) {
   updateTokenReplay();
 }
 
-/** Uncovers each page box top-down as its tokens are written. */
+/** Uncovers each page box top-down as its own content is written (see ownRevealSegments). */
 function updateTokenLayer(range) {
   const layer = tokenLayer;
   if (!layer?.svg.isConnected || !range) return;
@@ -4541,10 +4597,16 @@ function updateTokenLayer(range) {
   const c = shown ? tokenLens.cursor : range.end;
   layer.svg.classList.toggle("is-replaying", shown);
   for (const it of layer.items) {
-    const progress = Math.min(1, Math.max(0, (c - it.start) / it.count));
-    const h = String(it.h * progress);
-    it.hole.setAttribute("height", h);
-    it.heat?.setAttribute("height", h);
+    const progress = revealProgress(it.segs, it.end, c);
+    if (it.quad) {
+      const points = wipePolygonPoints(it.quad, progress);
+      it.hole.setAttribute("points", points);
+      it.heat?.setAttribute("points", points);
+    } else {
+      const h = String(it.h * progress);
+      it.hole.setAttribute("height", h);
+      it.heat?.setAttribute("height", h);
+    }
     it.badge?.classList.toggle("is-shown", progress >= 1);
   }
   for (const { hole, h, start } of layer.badgeHoles ?? []) hole.setAttribute("height", String(c > start ? h : 0));
@@ -4590,8 +4652,10 @@ function pagedTraceItems(canvas) {
       texts.push(node);
       total += node.length;
     }
-    items.push({ slot, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
+    items.push({ slot, el, spanStart: span.start, spanEnd: span.end, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
   }
+  const nested = nestedSpans(items);
+  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
   pagedTraceRender = { canvas, items };
   return items;
 }
@@ -4631,7 +4695,7 @@ function syncPagedTraceRender(range) {
   canvas.classList.add("token-rendering");
   const ranges = [];
   for (const item of pagedTraceItems(canvas)) {
-    const progress = Math.min(1, Math.max(0, (tokenLens.cursor - item.start) / (item.end - item.start)));
+    const progress = revealProgress(item.segs, item.end, tokenLens.cursor);
     if (progress !== item.shown) {
       item.slot.classList.toggle("token-unwritten", progress <= 0);
       item.slot.style.clipPath = item.wipe && progress > 0 && progress < 1 ? `inset(0 0 ${(1 - progress) * 100}% 0)` : "";
@@ -12002,6 +12066,25 @@ function pushBoundingBox(boxes, locs, defaultResolution, kind, tag, elementId, l
 /** A box's quadrilateral in image pixels, or null for an upright box. */
 function boxPixelQuad(b, img) {
   return b.quad?.map(([x, y]) => [(x / b.resW) * img.naturalWidth, (y / b.resH) * img.naturalHeight]) ?? null;
+}
+
+/**
+ * What is written of a quadrilateral (clockwise from its content's top-left) when `t` of it is: its top edge, and its
+ * sides as far as `t` down them, as SVG polygon points.
+ */
+function wipePolygonPoints([p0, p1, p2, p3], t) {
+  const along = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  return [p0, p1, along(p1, p2), along(p0, p3)].map(([x, y]) => `${x},${y}`).join(" ");
+}
+
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(a) / 2;
 }
 
 function pointInPolygon(x, y, pts) {
