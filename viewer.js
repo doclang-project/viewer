@@ -11168,6 +11168,12 @@ function appendOverlayBadge(svg, anchorX, anchorY, text, { extraClass, elementId
   const fontSize = overlayUserLength(OVERLAY_BADGE_FONT_SIZE);
   const { width, height } = overlayBadgeLayout(svg, text, fontSize);
   const radius = overlayUserLength(OVERLAY_BADGE_RADIUS_SCREEN_PX);
+  // Whole within the overlay (the page, and its margin if any), not cut off at its edge.
+  const vb = svg.viewBox?.baseVal;
+  if (vb?.width > width && vb?.height > height) {
+    anchorX = Math.min(Math.max(anchorX, vb.x + width / 2), vb.x + vb.width - width / 2);
+    anchorY = Math.min(Math.max(anchorY, vb.y + height / 2), vb.y + vb.height - height / 2);
+  }
 
   const badge = document.createElementNS("http://www.w3.org/2000/svg", "g");
   badge.setAttribute("class", `overlay-badge ${extraClass}`);
@@ -11207,7 +11213,10 @@ function syncOverlayBadges(img) {
 
   const badges = document.createDocumentFragment(); // added all at once, so that no badge forces a layout for the next
   for (const b of boxes) {
-    const { x, y } = boxPixelRect(b, img);
+    // At a quadrilateral's first corner, where its content starts (and its tick is): its upright bounds' top-left can be
+    // far from it when it is turned.
+    const corner = boxPixelQuad(b, img)?.[0];
+    const { x, y } = corner ? { x: corner[0], y: corner[1] } : boxPixelRect(b, img);
     appendOverlayBadge(svg, x, y, b.tag, {
       extraClass: `element-badge ${kindClassForTag(b.kind)}`,
       elementId: b.elementId,
