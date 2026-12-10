@@ -11389,12 +11389,13 @@ function resolveSelectionElement(xmlEl) {
   const trackHost = findTrackSelectionHost(xmlEl);
   if (trackHost) return trackHost;
   if (isSemanticElement(xmlEl) || isVirtualTextHost(xmlEl)) return xmlEl;
-
+  // The closest semantic element, unless a list or table comes first: what is in one (its head, a row's end, an item's
+  // or cell's text…) is its own or its item's or cell's, never what holds the list or table (a group, a surface…).
   let node = xmlEl.parentElement;
   while (node) {
     const tag = localName(node);
-    if (tag === "doclang") break;
-    if (isSemanticElement(node) && !isListOrOtslContainer(node)) return node;
+    if (tag === "doclang" || isListOrOtslContainer(node)) break;
+    if (isSemanticElement(node)) return node;
     node = node.parentElement;
   }
 
