@@ -10002,39 +10002,49 @@ function buildReadingStream(pageNum) {
 }
 
 /**
- * The continuous Flowing Preview joins each thread's fragments on later pages onto its first fragment, wherever they
- * are and whatever comes in between, as fragments on one page are: one paragraph (or list), shown where the thread
- * starts. Only fragments of the first one's kind (text or list) join, up to the first page with another kind.
+ * The continuous Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever
+ * comes in between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown
+ * where the thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there)
+ * join, and only those of the first one's kind (text or list), up to the first of another kind.
  * @returns {{ into: Map<Element, { page: number, elements: Element[], elementIds: Map<Element, string> }[]>, skip: Set<Element> }}
  */
 function computeCrossPageJoins() {
   const into = new Map();
   const skip = new Set();
   if (!state) return { into, skip };
+  const topLevel = (el) => el.parentElement === state.docRoot;
   for (const [, members] of buildThreadsById(state.docRoot)) {
-    // The fragments the Preview shows as blocks of their own (those at the top of a page), page by page.
-    /** @type {Map<number, Element[]>} */
-    const byPage = new Map();
-    for (const el of members) {
-      const page = el.parentElement === state.docRoot ? state.elementPageByEl.get(el) : null;
-      if (!page) continue;
-      if (!byPage.has(page)) byPage.set(page, []);
-      byPage.get(page).push(el);
-    }
-    const pages = [...byPage.keys()].sort((a, b) => a - b);
-    if (pages.length < 2) continue;
-    const head = byPage.get(pages[0])[0];
+    const blocks = members.filter(isFlowBlock);
+    if (blocks.length < 2) continue;
+    const [head, ...rest] = blocks;
     const tag = localName(head);
     if (tag !== "text" && tag !== "list") continue;
-    for (const page of pages.slice(1)) {
-      const elements = byPage.get(page);
-      if (elements.some((el) => localName(el) !== tag)) break;
-      if (!into.has(head)) into.set(head, []);
-      into.get(head).push({ page, elements, elementIds: pageContextFor(page).elementIds });
-      for (const el of elements) skip.add(el);
+    const headPage = state.elementPageByEl.get(head);
+    /** @type {Map<number, Element[]>} */
+    const byPage = new Map();
+    for (const el of rest) {
+      const page = state.elementPageByEl.get(el);
+      // Next to the head at the top of its page: joined there already (collectIntraPageThreads).
+      if (page === headPage && topLevel(head) && topLevel(el)) continue;
+      if (localName(el) !== tag) break;
+      if (!byPage.has(page)) byPage.set(page, []);
+      byPage.get(page).push(el);
+      skip.add(el);
     }
+    if (!byPage.size) continue;
+    into.set(head, [...byPage].map(([page, elements]) => ({ page, elements, elementIds: pageContextFor(page).elementIds })));
   }
   return { into, skip };
+}
+
+/** Whether the Flowing Preview shows an element as a block of its own: at the top of a page, or of a surface there. */
+function isFlowBlock(el) {
+  let parent = el.parentElement;
+  while (parent && parent !== state.docRoot) {
+    if (localName(parent) !== "surface") return false;
+    parent = parent.parentElement;
+  }
+  return Boolean(parent);
 }
 
 function markLivePageBlocks(pageNum) {
@@ -14147,18 +14157,24 @@ function buildRenderedView(segment, elementIds, { joins = null, pageNum = 0 } = 
 
   const root = document.createElement("article");
   root.className = "rendered-doc";
-  for (const el of segment) {
-    if (el.nodeType !== Node.ELEMENT_NODE) continue;
-    if (localName(el) === "page_break") continue;
-    if (skipElements.has(el)) continue;
-    if (joins?.skip.has(el)) continue; // joined onto a fragment on an earlier page
+  // Surfaces render their blocks deeper down (appendRenderedBodyBlocks): those join as well.
+  flowJoins = joins;
+  try {
+    for (const el of segment) {
+      if (el.nodeType !== Node.ELEMENT_NODE) continue;
+      if (localName(el) === "page_break") continue;
+      if (skipElements.has(el)) continue;
+      if (joins?.skip.has(el)) continue; // joined onto an earlier fragment
 
-    const mergeGroup = mergeGroups.get(el);
-    const continuations = joins?.into.get(el);
-    const rendered = mergeGroup || continuations
-      ? renderMergedIntraPageFragments(mergeGroup ?? [el], elementIds, continuations)
-      : renderBlockElement(el, elementIds, { inline: false });
-    if (rendered) root.appendChild(rendered);
+      const mergeGroup = mergeGroups.get(el);
+      const continuations = joins?.into.get(el);
+      const rendered = mergeGroup || continuations
+        ? renderMergedIntraPageFragments(mergeGroup ?? [el], elementIds, continuations)
+        : renderBlockElement(el, elementIds, { inline: false });
+      if (rendered) root.appendChild(rendered);
+    }
+  } finally {
+    flowJoins = null;
   }
   root.addEventListener("click", (e) => {
     activatePageBlockOf(e.target, els.renderedPane);
@@ -14766,12 +14782,22 @@ function appendRenderedBody(parent, el, elementIds, ctx) {
   }
 }
 
+/** The joins of the Flowing Preview being built (see computeCrossPageJoins), for the blocks of its surfaces. */
+let flowJoins = null;
+
 function appendRenderedBodyBlocks(parent, el, elementIds) {
   const nodes = [...el.childNodes];
   let i = skipElementHeadNodes(nodes, 0);
   while (i < nodes.length) {
     const node = nodes[i];
-    if (node.nodeType === Node.ELEMENT_NODE && RENDER_BLOCK_TAGS.has(localName(node))) {
+    if (flowJoins?.skip.has(node)) {
+      i += 1;
+      continue;
+    }
+    const continuations = flowJoins?.into.get(node);
+    if (continuations) {
+      parent.appendChild(renderMergedIntraPageFragments([node], elementIds, continuations));
+    } else if (node.nodeType === Node.ELEMENT_NODE && RENDER_BLOCK_TAGS.has(localName(node))) {
       const rendered = renderBlockElement(node, elementIds, { inline: false });
       if (rendered) parent.appendChild(rendered);
     } else {
