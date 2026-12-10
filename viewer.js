@@ -10062,7 +10062,7 @@ function buildReadingStream(pageNum) {
     mirrorPanes();
     return;
   }
-  const joins = computeCrossPageJoins();
+  const joins = computeFlowJoins();
   fillPageStream(pane, pageNum, (ctx, n) => {
     const view = buildRenderedView(ctx.segment, ctx.elementIds, { joins, pageNum: n });
     continueEquationNumbering(view, ctx.segment);
@@ -10072,19 +10072,20 @@ function buildReadingStream(pageNum) {
 }
 
 /**
- * The continuous Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever
- * comes in between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown
- * where the thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there)
- * join, and only those of the first one's kind (text or list), up to the first of another kind.
+ * The Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever comes in
+ * between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown where the
+ * thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there) join, and
+ * only those of the first one's kind (text or list), up to the first of another kind. The continuous preview joins
+ * them across pages; one showing a single page (`pageNum`, its element ids `pageElementIds`), on that page only.
  * @returns {{ into: Map<Element, { page: number, elements: Element[], elementIds: Map<Element, string> }[]>, skip: Set<Element> }}
  */
-function computeCrossPageJoins() {
+function computeFlowJoins(pageNum = 0, pageElementIds = null) {
   const into = new Map();
   const skip = new Set();
   if (!state) return { into, skip };
   const topLevel = (el) => el.parentElement === state.docRoot;
   for (const [, members] of buildThreadsById(state.docRoot)) {
-    const blocks = members.filter(isFlowBlock);
+    const blocks = members.filter((el) => isFlowBlock(el) && (!pageNum || state.elementPageByEl.get(el) === pageNum));
     if (blocks.length < 2) continue;
     const [head, ...rest] = blocks;
     const tag = localName(head);
@@ -10102,7 +10103,9 @@ function computeCrossPageJoins() {
       skip.add(el);
     }
     if (!byPage.size) continue;
-    into.set(head, [...byPage].map(([page, elements]) => ({ page, elements, elementIds: pageContextFor(page).elementIds })));
+    into.set(head, [...byPage].map(([page, elements]) => ({
+      page, elements, elementIds: pageNum ? pageElementIds : pageContextFor(page).elementIds,
+    })));
   }
   return { into, skip };
 }
@@ -10942,7 +10945,7 @@ function renderReadingPane(segment, elementIds, boxes, defaultResolution) {
     observePagedPaneResize();
   } else {
     els.renderedPane.classList.remove("reading-mode-paged");
-    const view = buildRenderedView(segment, elementIds);
+    const view = buildRenderedView(segment, elementIds, { joins: computeFlowJoins(state.currentPage, elementIds) });
     continueEquationNumbering(view, segment);
     applyRtlBlocks(view);
     els.renderedPane.appendChild(view);
@@ -14162,7 +14165,7 @@ function renderFragmentPart(el, elementIds, { trimLeading = false, continuedPage
 
 /**
  * Renders a thread's fragments as one block. `continuations` are fragments on the following pages that the continuous
- * Flowing Preview joins on (see computeCrossPageJoins); each keeps its own page's element ids, and marks what it adds
+ * Flowing Preview joins on (see computeFlowJoins); each keeps its own page's element ids, and marks what it adds
  * with the page it comes from.
  * @param {{ page: number, elements: Element[], elementIds: Map<Element, string> }[]} continuations
  */
@@ -14864,7 +14867,7 @@ function appendRenderedBody(parent, el, elementIds, ctx) {
   }
 }
 
-/** The joins of the Flowing Preview being built (see computeCrossPageJoins), for the blocks of its surfaces. */
+/** The joins of the Flowing Preview being built (see computeFlowJoins), for the blocks of its surfaces. */
 let flowJoins = null;
 
 function appendRenderedBodyBlocks(parent, el, elementIds) {
