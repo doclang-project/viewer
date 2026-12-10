@@ -9,6 +9,12 @@ const DEFAULT_SAMPLES = [
     thumb: "assets/samples/2501.17887.jpg",
   },
   {
+    title: "Real-world photographed document",
+    subtitle: "Rotated, in perspective, multiple surfaces per page",
+    file: "assets/2611.37727-real-world.dclx",
+    thumb: "assets/samples/2611.37727-real-world.jpg",
+  },
+  {
     title: "Artemis",
     subtitle: "A video clip with chapters",
     file: "assets/artemis.dclx",

@@ -1,0 +1,2329 @@
+<doclang xmlns="https://www.doclang.ai/ns/v0" version="0.12">
+  <surface>
+    <location value="-63"/><location value="71"/><location value="311"/><location value="36"/><location value="573"/><location value="377"/><location value="108"/><location value="503"/>
+    <page_header>
+      <layer value="furniture"/>
+      <location value="81"/>
+      <location value="340"/>
+      <location value="7"/>
+      <location value="165"/>
+      <location value="18"/>
+      <location value="163"/>
+      <location value="97"/>
+      <location value="336"/>
+      arXiv:submit/8438293 [cs.CV] 27 Nov 2026
+    </page_header>
+    <picture>
+      <location value="10"/>
+      <location value="99"/>
+      <location value="25"/>
+      <location value="97"/>
+      <location value="28"/>
+      <location value="105"/>
+      <location value="13"/>
+      <location value="107"/>
+    </picture>
+    <text>
+      <location value="28"/>
+      <location value="99"/>
+      <location value="56"/>
+      <location value="96"/>
+      <location value="58"/>
+      <location value="100"/>
+      <location value="30"/>
+      <location value="103"/>
+      DOCLING
+    </text>
+    <page_header>
+      <layer value="furniture"/>
+      <location value="241"/>
+      <location value="76"/>
+      <location value="293"/>
+      <location value="69"/>
+      <location value="295"/>
+      <location value="72"/>
+      <location value="243"/>
+      <location value="79"/>
+      NOVEMBER 27, 2026
+    </page_header>
+    <heading>
+      <location value="17"/>
+      <location value="112"/>
+      <location value="231"/>
+      <location value="87"/>
+      <location value="236"/>
+      <location value="95"/>
+      <location value="21"/>
+      <location value="120"/>
+      Granite Docling V2: Technical Report
+    </heading>
+    <text>
+      <location value="22"/>
+      <location value="124"/>
+      <location value="304"/>
+      <location value="88"/>
+      <location value="316"/>
+      <location value="104"/>
+      <location value="30"/>
+      <location value="144"/>
+      Ahmed Nassar<marker><xref thread_id="1"/><superscript>*</superscript></marker>, Matteo Omenetti<marker><xref thread_id="1"/><superscript>*</superscript></marker>, Christoph Auer, Cesar Berrospi Ramis, Michele Dolfi, Said Gürbüz, Viktor Kuropiatnyk, Nikolaos Livathinos, Maksym Lysak, Ingmar Meijer, Tim Strohmeyer, Panos Vagenas, Valery Weber, Ahmetcan Yavuz, Daniel DeAlcala, Peter El Hachem<marker><xref thread_id="11"/><superscript>†</superscript></marker>, Vittorio Pippi<marker><xref thread_id="11"/><superscript>†</superscript></marker>, Emmanuele Vivoli<marker><xref thread_id="11"/><superscript>†</superscript></marker>, Peter Staar
+    </text>
+    <text>
+      <location value="31"/>
+      <location value="145"/>
+      <location value="111"/>
+      <location value="135"/>
+      <location value="113"/>
+      <location value="139"/>
+      <location value="33"/>
+      <location value="149"/>
+      IBM, Rüschlikon, Switzerland
+    </text>
+    <text>
+      <thread thread_id="1"/>
+      <location value="33"/>
+      <location value="149"/>
+      <location value="78"/>
+      <location value="143"/>
+      <location value="80"/>
+      <location value="147"/>
+      <location value="35"/>
+      <location value="153"/>
+      <marker><superscript>*</superscript></marker>Equal contribution
+    </text>
+    <text>
+      <thread thread_id="11"/>
+      <location value="82"/>
+      <location value="143"/>
+      <location value="169"/>
+      <location value="132"/>
+      <location value="171"/>
+      <location value="136"/>
+      <location value="84"/>
+      <location value="147"/>
+      <marker><superscript>†</superscript></marker>Work done during an internship at IBM
+    </text>
+    <text>
+      <thread thread_id="12"/>
+      <location value="39"/>
+      <location value="160"/>
+      <location value="242"/>
+      <location value="132"/>
+      <location value="282"/>
+      <location value="197"/>
+      <location value="72"/>
+      <location value="233"/>
+      We present <bold>Granite Docling V2</bold>, a family of two compact vision-language models, Granite Docling V2 500M and Granite Docling V2 2B, designed around one principle: a document's representation should preserve its structure as well as its text. Each model converts a page image directly into <bold>DocLang</bold>, a structured markup language in which every element carries its type, its position on the page and its place in the reading order, from headings, paragraphs and inline math to tables with full cell structure, formulas, code, nested lists, pictures and their captions. DocLang is also designed for compact tokenization: for instance, location coordinates map to single tokens, and structures like tables take fewer tokens than in HTML. The same representation is used for annotation, training and evaluation. Our data is labeled and curated in DocLang; both models are trained in four stages: vision–language alignment through captioning, document pre-training that<content> </content>
+    </text>
+    <picture>
+      <location value="247"/>
+      <location value="131"/>
+      <location value="328"/>
+      <location value="119"/>
+      <location value="371"/>
+      <location value="178"/>
+      <location value="287"/>
+      <location value="194"/>
+      <text>
+        <location value="299"/>
+        <location value="168"/>
+        <location value="311"/>
+        <location value="166"/>
+        <location value="315"/>
+        <location value="171"/>
+        <location value="303"/>
+        <location value="173"/>
+        &lt;DOC LANG&gt;
+      </text>
+    </picture>
+    <text>
+      <thread thread_id="12"/>
+      <location value="73"/>
+      <location value="235"/>
+      <location value="375"/>
+      <location value="181"/>
+      <location value="412"/>
+      <location value="233"/>
+      <location value="101"/>
+      <location value="299"/>
+      teaches page-to-DocLang conversion under a resolution and context curriculum, supervised fine-tuning, and reinforcement learning with verifiable rewards computed on the DocLang output. Document pre-training uses large-scale real and synthetic pages; fine-tuning and reinforcement learning use a smaller curated post-training set whose pages are enriched, corrected and filtered for label quality. The 2B model is built from Granite 4.0 1B, pruned and distilled for faster decoding; the 500M model is built from Granite 4.0 350M and adds a learned density router that allocates additional vision tokens only to dense pages. For reinforcement learning we introduce element-level credit assignment, prefix-conditioned rollouts and a validity gate. Finally, we describe our <bold>evaluation framework</bold>, which annotates benchmarks natively in DocLang and builds on the same representation as the models, so that every system is scored on the full structure of a page rather than on flattened text. Because we revise the ground truth of public benchmarks, these scores are not comparable with those reported on the original benchmarks.
+    </text>
+    <field_region>
+      <field_item>
+        <key>
+          <location value="107"/>
+          <location value="315"/>
+          <location value="131"/>
+          <location value="308"/>
+          <location value="133"/>
+          <location value="312"/>
+          <location value="109"/>
+          <location value="319"/>
+          MODELS
+        </key>
+        <value>
+          <location value="110"/>
+          <location value="321"/>
+          <location value="136"/>
+          <location value="313"/>
+          <location value="139"/>
+          <location value="319"/>
+          <location value="112"/>
+          <location value="326"/>
+          <picture>
+            <location value="110"/>
+            <location value="321"/>
+            <location value="117"/>
+            <location value="318"/>
+            <location value="120"/>
+            <location value="324"/>
+            <location value="112"/>
+            <location value="326"/>
+          </picture>
+          <text>
+            <location value="120"/>
+            <location value="318"/>
+            <location value="137"/>
+            <location value="314"/>
+            <location value="139"/>
+            <location value="318"/>
+            <location value="121"/>
+            <location value="323"/>
+            500M
+          </text>
+        </value>
+        <value>
+          <location value="145"/>
+          <location value="311"/>
+          <location value="164"/>
+          <location value="307"/>
+          <location value="166"/>
+          <location value="313"/>
+          <location value="148"/>
+          <location value="317"/>
+          <picture>
+            <location value="145"/>
+            <location value="311"/>
+            <location value="153"/>
+            <location value="309"/>
+            <location value="156"/>
+            <location value="315"/>
+            <location value="148"/>
+            <location value="317"/>
+          </picture>
+          <text>
+            <location value="155"/>
+            <location value="310"/>
+            <location value="164"/>
+            <location value="308"/>
+            <location value="166"/>
+            <location value="312"/>
+            <location value="157"/>
+            <location value="314"/>
+            2B
+          </text>
+        </value>
+      </field_item>
+      <field_item>
+        <key>
+          <location value="191"/>
+          <location value="295"/>
+          <location value="207"/>
+          <location value="292"/>
+          <location value="209"/>
+          <location value="295"/>
+          <location value="193"/>
+          <location value="299"/>
+          DEMO
+        </key>
+        <value>
+          <location value="193"/>
+          <location value="301"/>
+          <location value="234"/>
+          <location value="292"/>
+          <location value="237"/>
+          <location value="297"/>
+          <location value="196"/>
+          <location value="306"/>
+          <picture>
+            <location value="193"/>
+            <location value="301"/>
+            <location value="201"/>
+            <location value="299"/>
+            <location value="204"/>
+            <location value="305"/>
+            <location value="196"/>
+            <location value="306"/>
+          </picture>
+          <text>
+            <location value="203"/>
+            <location value="299"/>
+            <location value="235"/>
+            <location value="293"/>
+            <location value="237"/>
+            <location value="297"/>
+            <location value="205"/>
+            <location value="304"/>
+            Playground
+          </text>
+        </value>
+      </field_item>
+      <field_item>
+        <key>
+          <location value="261"/>
+          <location value="280"/>
+          <location value="298"/>
+          <location value="272"/>
+          <location value="300"/>
+          <location value="276"/>
+          <location value="263"/>
+          <location value="284"/>
+          BENCHMARKS
+        </key>
+        <value>
+          <location value="264"/>
+          <location value="286"/>
+          <location value="320"/>
+          <location value="274"/>
+          <location value="323"/>
+          <location value="278"/>
+          <location value="267"/>
+          <location value="290"/>
+          Benchmark Explorer
+        </value>
+      </field_item>
+      <field_item>
+        <key>
+          <location value="343"/>
+          <location value="262"/>
+          <location value="364"/>
+          <location value="258"/>
+          <location value="366"/>
+          <location value="261"/>
+          <location value="345"/>
+          <location value="266"/>
+          FORMAT
+        </key>
+        <value>
+          <location value="347"/>
+          <location value="268"/>
+          <location value="374"/>
+          <location value="262"/>
+          <location value="377"/>
+          <location value="266"/>
+          <location value="350"/>
+          <location value="272"/>
+          doclang.ai
+        </value>
+      </field_item>
+      <field_item>
+        <key>
+          <location value="396"/>
+          <location value="251"/>
+          <location value="419"/>
+          <location value="246"/>
+          <location value="421"/>
+          <location value="250"/>
+          <location value="399"/>
+          <location value="254"/>
+          PROJECT
+        </key>
+        <value>
+          <location value="400"/>
+          <location value="256"/>
+          <location value="425"/>
+          <location value="251"/>
+          <location value="428"/>
+          <location value="256"/>
+          <location value="403"/>
+          <location value="261"/>
+          docling.ai
+        </value>
+      </field_item>
+    </field_region>
+    <heading level="2">
+      <location value="125"/>
+      <location value="351"/>
+      <location value="202"/>
+      <location value="333"/>
+      <location value="206"/>
+      <location value="341"/>
+      <location value="128"/>
+      <location value="359"/>
+      <marker>1</marker> Introduction
+    </heading>
+    <text>
+      <location value="130"/>
+      <location value="364"/>
+      <location value="453"/>
+      <location value="289"/>
+      <location value="480"/>
+      <location value="327"/>
+      <location value="150"/>
+      <location value="409"/>
+      Document conversion turns a rendered page into a faithful, machine-readable representation: the text in reading order, the structure of tables, the content of formulas and code, and the place of every element on the page. Classical systems solve this with pipelines of specialized models for layout analysis, OCR, table structure and formula recognition [39]. Pipelines are accurate on the cases they were designed for, but errors propagate between stages, and each additional page type requires another model. General-purpose vision-language models (VLMs) [3, 50] avoid this error propagation but are large and slow, and tend to paraphrase or skip content on dense pages.
+    </text>
+    <text>
+      <thread thread_id="2"/>
+      <location value="151"/>
+      <location value="411"/>
+      <location value="482"/>
+      <location value="328"/>
+      <location value="490"/>
+      <location value="339"/>
+      <location value="157"/>
+      <location value="423"/>
+      A recent line of work trains compact, document-specific VLMs end to end [12, 43, 44, 48]. Most of them emit Markdown or HTML, formats designed for display rather than for representing a docu
+    </text>
+    <page_footer>
+      <layer value="furniture"/>
+      <location value="337"/>
+      <location value="391"/>
+      <location value="342"/>
+      <location value="390"/>
+      <location value="345"/>
+      <location value="395"/>
+      <location value="340"/>
+      <location value="397"/>
+      1
+    </page_footer>
+  </surface>
+  <page_break/>
+  <surface>
+    <location value="39"/><location value="103"/><location value="234"/><location value="150"/><location value="188"/><location value="515"/><location value="-12"/><location value="476"/>
+    <table>
+      <location value="69"/>
+      <location value="140"/>
+      <location value="206"/>
+      <location value="174"/>
+      <location value="196"/>
+      <location value="244"/>
+      <location value="59"/>
+      <location value="211"/>
+      <caption>
+        <location value="93"/>
+        <location value="223"/>
+        <location value="162"/>
+        <location value="239"/>
+        <location value="161"/>
+        <location value="243"/>
+        <location value="93"/>
+        <location value="226"/>
+        Table 2. The two Granite Docling V2 configurations.
+      </caption>
+      <ecel/>
+      <ched/>
+      Granite Docling V2 500M
+      <ched/>
+      Granite Docling V2 2B
+      <nl/>
+      <rhed/>
+      Parameters
+      <fcel/>
+      0.54B
+      <fcel/>
+      2.2B
+      <nl/>
+      <rhed/>
+      Vision encoder
+      <fcel/>
+      SigLIP2-base/16 (12 layers)
+      <fcel/>
+      SigLIP2-so400m/16 (27 layers)
+      <nl/>
+      <rhed/>
+      Pixel shuffle ratio / tokens per tile
+      <fcel/>
+      4 / 64 (fine route: 2 / 256)
+      <fcel/>
+      2 / 256
+      <nl/>
+      <rhed/>
+      DeepStack taps (ViT → LM)
+      <fcel/>
+      3, 7, 10 → 0-2
+      <fcel/>
+      8, 16, 24 → 0-2
+      <nl/>
+      <rhed/>
+      Language model
+      <fcel/>
+      Granite 4.0 350M, 28 layers
+      <fcel/>
+      Granite 4.0 1B, pruned to 24 layers
+      <nl/>
+      <rhed/>
+      Hidden / FFN width
+      <fcel/>
+      1024 / 2048
+      <fcel/>
+      2048 / 8192
+      <nl/>
+      <rhed/>
+      Density router
+      <fcel/>
+      yes
+      <fcel/>
+      no
+      <nl/>
+      <rhed/>
+      Attention
+      <fcel/>
+      GQA [2], 16 query / 4 KV heads
+      <lcel/>
+      <nl/>
+      <rhed/>
+      Tiles per page
+      <fcel/>
+      up to 32 + thumbnail; 54 for spreads
+      <lcel/>
+      <nl/>
+      <rhed/>
+      Vocabulary
+      <fcel/>
+      133k (DocLang tags, location tokens, Han, Hangul, Kana, Arabic)
+      <lcel/>
+      <nl/>
+      <rhed/>
+      Context / max. output
+      <fcel/>
+      32k / 16k tokens
+      <lcel/>
+      <nl/>
+    </table>
+    <picture>
+      <location value="53"/>
+      <location value="223"/>
+      <location value="198"/>
+      <location value="258"/>
+      <location value="188"/>
+      <location value="336"/>
+      <location value="41"/>
+      <location value="302"/>
+      <caption>
+        <location value="41"/>
+        <location value="305"/>
+        <location value="188"/>
+        <location value="339"/>
+        <location value="185"/>
+        <location value="361"/>
+        <location value="38"/>
+        <location value="327"/>
+        Figure 4. Granite Docling V2 architecture. The page is cut into 512 × 512-pixel image tiles plus a global thumbnail when it spans more than one tile; each tile is encoded by SigLIP2, compressed by pixel shuffle and an MLP, and placed in the decoder input. DeepStack adds intermediate encoder features to the first decoder layers. In Granite Docling V2 500M a density router on the pooled tile features decides whether the page is re-encoded on the fine route.
+      </caption>
+      <text>
+        <location value="49"/>
+        <location value="285"/>
+        <location value="59"/>
+        <location value="287"/>
+        <location value="58"/>
+        <location value="290"/>
+        <location value="49"/>
+        <location value="288"/>
+        page tiles
+      </text>
+      <text>
+        <location value="46"/>
+        <location value="288"/>
+        <location value="61"/>
+        <location value="292"/>
+        <location value="61"/>
+        <location value="294"/>
+        <location value="46"/>
+        <location value="290"/>
+        512×512, up to 32
+      </text>
+      <text>
+        <location value="47"/>
+        <location value="291"/>
+        <location value="59"/>
+        <location value="294"/>
+        <location value="58"/>
+        <location value="295"/>
+        <location value="47"/>
+        <location value="293"/>
+        (54 for spreads)
+      </text>
+      <text>
+        <location value="57"/>
+        <location value="225"/>
+        <location value="68"/>
+        <location value="227"/>
+        <location value="67"/>
+        <location value="230"/>
+        <location value="57"/>
+        <location value="228"/>
+        thumbnail
+      </text>
+      <text>
+        <location value="78"/>
+        <location value="268"/>
+        <location value="86"/>
+        <location value="270"/>
+        <location value="86"/>
+        <location value="272"/>
+        <location value="77"/>
+        <location value="270"/>
+        SigLIP2
+      </text>
+      <text>
+        <location value="74"/>
+        <location value="270"/>
+        <location value="89"/>
+        <location value="274"/>
+        <location value="89"/>
+        <location value="277"/>
+        <location value="74"/>
+        <location value="273"/>
+        vision encoder
+      </text>
+      <text>
+        <location value="75"/>
+        <location value="277"/>
+        <location value="86"/>
+        <location value="280"/>
+        <location value="86"/>
+        <location value="282"/>
+        <location value="74"/>
+        <location value="279"/>
+        shared over tiles
+      </text>
+      <text>
+        <location value="75"/>
+        <location value="279"/>
+        <location value="86"/>
+        <location value="282"/>
+        <location value="85"/>
+        <location value="284"/>
+        <location value="75"/>
+        <location value="281"/>
+        so400m / base
+      </text>
+      <text>
+        <location value="96"/>
+        <location value="266"/>
+        <location value="108"/>
+        <location value="269"/>
+        <location value="108"/>
+        <location value="272"/>
+        <location value="96"/>
+        <location value="269"/>
+        pixel shuffle
+      </text>
+      <text>
+        <location value="92"/>
+        <location value="281"/>
+        <location value="108"/>
+        <location value="285"/>
+        <location value="108"/>
+        <location value="287"/>
+        <location value="92"/>
+        <location value="283"/>
+        2× (2B) / 4× (500M)
+      </text>
+      <text>
+        <location value="112"/>
+        <location value="278"/>
+        <location value="116"/>
+        <location value="280"/>
+        <location value="116"/>
+        <location value="282"/>
+        <location value="111"/>
+        <location value="281"/>
+        MLP
+      </text>
+      <text>
+        <location value="130"/>
+        <location value="284"/>
+        <location value="133"/>
+        <location value="285"/>
+        · · ·
+      </text>
+      <text>
+        <location value="127"/>
+        <location value="273"/>
+        <location value="136"/>
+        <location value="275"/>
+        <location value="136"/>
+        <location value="277"/>
+        <location value="126"/>
+        <location value="275"/>
+        vision tokens
+      </text>
+      <text>
+        <location value="120"/>
+        <location value="274"/>
+        <location value="142"/>
+        <location value="279"/>
+        <location value="141"/>
+        <location value="281"/>
+        <location value="119"/>
+        <location value="276"/>
+        256 / tile (2B) · 64 / tile (500M)
+      </text>
+      <text>
+        <location value="139"/>
+        <location value="290"/>
+        <location value="144"/>
+        <location value="291"/>
+        <location value="144"/>
+        <location value="293"/>
+        <location value="139"/>
+        <location value="292"/>
+        prompt
+      </text>
+      <text>
+        <location value="154"/>
+        <location value="264"/>
+        <location value="170"/>
+        <location value="268"/>
+        <location value="169"/>
+        <location value="271"/>
+        <location value="153"/>
+        <location value="267"/>
+        Granite decoder
+      </text>
+      <text>
+        <location value="146"/>
+        <location value="267"/>
+        <location value="177"/>
+        <location value="274"/>
+        <location value="176"/>
+        <location value="276"/>
+        <location value="145"/>
+        <location value="269"/>
+        24 layers, FFN 8192 (2B) · 28 layers (500M)
+      </text>
+      <text>
+        <location value="168"/>
+        <location value="302"/>
+        <location value="175"/>
+        <location value="304"/>
+        <location value="175"/>
+        <location value="306"/>
+        <location value="167"/>
+        <location value="304"/>
+        layers 0-2
+      </text>
+      <text>
+        <location value="73"/>
+        <location value="306"/>
+        <location value="145"/>
+        <location value="323"/>
+        <location value="144"/>
+        <location value="325"/>
+        <location value="72"/>
+        <location value="309"/>
+        DeepStack: 3 intermediate encoder layers added to decoder layers 0-2
+      </text>
+      <text>
+        <location value="175"/>
+        <location value="284"/>
+        <location value="183"/>
+        <location value="285"/>
+        <location value="182"/>
+        <location value="287"/>
+        <location value="175"/>
+        <location value="285"/>
+        <![CDATA[<doclang>]]>
+      </text>
+      <text>
+        <location value="175"/>
+        <location value="286"/>
+        <location value="190"/>
+        <location value="289"/>
+        <location value="190"/>
+        <location value="291"/>
+        <location value="175"/>
+        <location value="288"/>
+        <![CDATA[<heading level="1">]]>
+      </text>
+      <text>
+        <location value="175"/>
+        <location value="288"/>
+        <location value="179"/>
+        <location value="290"/>
+        <location value="179"/>
+        <location value="291"/>
+        <location value="174"/>
+        <location value="290"/>
+        <![CDATA[<text>]]>
+      </text>
+      <text>
+        <location value="174"/>
+        <location value="290"/>
+        <location value="193"/>
+        <location value="295"/>
+        <location value="192"/>
+        <location value="297"/>
+        <location value="174"/>
+        <location value="293"/>
+        <![CDATA[<location value="34"/>…]]>
+      </text>
+      <text>
+        <location value="174"/>
+        <location value="293"/>
+        <location value="185"/>
+        <location value="296"/>
+        <location value="185"/>
+        <location value="297"/>
+        <location value="174"/>
+        <location value="295"/>
+        <![CDATA[<table><ched/>]]>
+      </text>
+      <text>
+        <location value="174"/>
+        <location value="295"/>
+        <location value="181"/>
+        <location value="297"/>
+        <location value="181"/>
+        <location value="299"/>
+        <location value="173"/>
+        <location value="297"/>
+        <![CDATA[<formula>]]>
+      </text>
+      <text>
+        <location value="173"/>
+        <location value="298"/>
+        <location value="181"/>
+        <location value="300"/>
+        <location value="181"/>
+        <location value="301"/>
+        <location value="173"/>
+        <location value="299"/>
+        <![CDATA[</doclang>]]>
+      </text>
+      <text>
+        <location value="93"/>
+        <location value="290"/>
+        <location value="119"/>
+        <location value="296"/>
+        <location value="119"/>
+        <location value="299"/>
+        <location value="92"/>
+        <location value="292"/>
+        500M only: density router
+      </text>
+      <text>
+        <location value="94"/>
+        <location value="296"/>
+        <location value="102"/>
+        <location value="298"/>
+        <location value="101"/>
+        <location value="300"/>
+        <location value="94"/>
+        <location value="298"/>
+        pooled tile
+      </text>
+      <text>
+        <location value="93"/>
+        <location value="298"/>
+        <location value="102"/>
+        <location value="300"/>
+        <location value="102"/>
+        <location value="302"/>
+        <location value="93"/>
+        <location value="300"/>
+        features →
+      </text>
+      <text>
+        <location value="94"/>
+        <location value="301"/>
+        <location value="101"/>
+        <location value="302"/>
+        <location value="101"/>
+        <location value="305"/>
+        <location value="93"/>
+        <location value="303"/>
+        router MLP
+      </text>
+      <text>
+        <location value="112"/>
+        <location value="301"/>
+        <location value="116"/>
+        <location value="302"/>
+        <location value="116"/>
+        <location value="304"/>
+        <location value="111"/>
+        <location value="303"/>
+        density
+      </text>
+      <text>
+        <location value="109"/>
+        <location value="303"/>
+        <location value="118"/>
+        <location value="305"/>
+        <location value="118"/>
+        <location value="307"/>
+        <location value="109"/>
+        <location value="305"/>
+        score ≥ 0.4
+      </text>
+      <text>
+        <location value="128"/>
+        <location value="304"/>
+        <location value="135"/>
+        <location value="305"/>
+        <location value="135"/>
+        <location value="307"/>
+        <location value="128"/>
+        <location value="306"/>
+        fine route:
+      </text>
+      <text>
+        <location value="126"/>
+        <location value="305"/>
+        <location value="137"/>
+        <location value="308"/>
+        <location value="136"/>
+        <location value="310"/>
+        <location value="126"/>
+        <location value="307"/>
+        2nd connector,
+      </text>
+      <text>
+        <location value="125"/>
+        <location value="308"/>
+        <location value="137"/>
+        <location value="311"/>
+        <location value="137"/>
+        <location value="313"/>
+        <location value="125"/>
+        <location value="310"/>
+        256 tokens / tile
+      </text>
+      <text>
+        <location value="120"/>
+        <location value="302"/>
+        <location value="125"/>
+        <location value="303"/>
+        <location value="124"/>
+        <location value="305"/>
+        <location value="120"/>
+        <location value="304"/>
+        dense
+      </text>
+      <text>
+        <location value="108"/>
+        <location value="278"/>
+        <location value="110"/>
+        <location value="278"/>
+        <location value="110"/>
+        <location value="280"/>
+        <location value="107"/>
+        <location value="280"/>
+        →
+      </text>
+      <text>
+        <location value="145"/>
+        <location value="286"/>
+        <location value="149"/>
+        <location value="287"/>
+        <location value="148"/>
+        <location value="289"/>
+        <location value="145"/>
+        <location value="288"/>
+        →
+      </text>
+      <text>
+        <location value="90"/>
+        <location value="297"/>
+        <location value="92"/>
+        <location value="297"/>
+        <location value="92"/>
+        <location value="300"/>
+        <location value="90"/>
+        <location value="300"/>
+        →
+      </text>
+    </picture>
+    <heading level="2">
+      <location value="36"/>
+      <location value="337"/>
+      <location value="74"/>
+      <location value="345"/>
+      <location value="73"/>
+      <location value="350"/>
+      <location value="36"/>
+      <location value="342"/>
+      <marker>5.2</marker> Language model
+    </heading>
+    <text>
+      <location value="35"/>
+      <location value="344"/>
+      <location value="183"/>
+      <location value="377"/>
+      <location value="176"/>
+      <location value="427"/>
+      <location value="28"/>
+      <location value="394"/>
+      For Granite Docling V2 2B, we start from the Granite 4.0 1B language model [24], which has 40 layers, and change its architecture for faster decoding. At the small batch sizes typical for document conversion, decoding time grows with the number of sequential layers, while a wider layer adds little latency. We measure the importance of each layer by the angular distance between its input and output hidden states on document data [17] and remove the 16 least important layers, keeping 24. To preserve the parameter count, we double the width of every feed-forward block from 4096 to 8192; the new rows are initialized as trainable parameters and were initially given a separate learning rate (Section 7). We then recover quality by distilling the unpruned 40-layer model into the 24-layer student with a top-k logit KL loss [18]. The resulting decoder runs about 1.3× faster per token than the original 40-layer model.
+    </text>
+    <text>
+      <location value="28"/>
+      <location value="395"/>
+      <location value="175"/>
+      <location value="428"/>
+      <location value="174"/>
+      <location value="437"/>
+      <location value="26"/>
+      <location value="404"/>
+      Granite Docling V2 500M uses the Granite 4.0 350M language model [25] (28 layers, width 1024) without architectural changes.
+    </text>
+    <heading level="2">
+      <location value="26"/>
+      <location value="409"/>
+      <location value="74"/>
+      <location value="420"/>
+      <location value="73"/>
+      <location value="425"/>
+      <location value="25"/>
+      <location value="415"/>
+      <marker>5.3</marker> Multi-token prediction
+    </heading>
+    <text>
+      <location value="25"/>
+      <location value="417"/>
+      <location value="172"/>
+      <location value="449"/>
+      <location value="170"/>
+      <location value="463"/>
+      <location value="23"/>
+      <location value="431"/>
+      Both models carry multi-token prediction (MTP) heads that draft the next tokens for speculative decoding. At inference the heads draft three tokens per step, which the model then verifies in one forward pass.
+    </text>
+    <page_footer>
+      <layer value="furniture"/>
+      <location value="94"/>
+      <location value="462"/>
+      <location value="96"/>
+      <location value="463"/>
+      <location value="95"/>
+      <location value="467"/>
+      <location value="93"/>
+      <location value="466"/>
+      6
+    </page_footer>
+  </surface>
+  <surface>
+    <location value="201"/><location value="168"/><location value="320"/><location value="-34"/><location value="533"/><location value="190"/><location value="416"/><location value="392"/>
+    <heading level="2">
+      <location value="236"/>
+      <location value="157"/>
+      <location value="251"/>
+      <location value="132"/>
+      <location value="254"/>
+      <location value="135"/>
+      <location value="239"/>
+      <location value="160"/>
+      <marker>5.4</marker> Tokenizer
+    </heading>
+    <text>
+      <location value="240"/>
+      <location value="162"/>
+      <location value="329"/>
+      <location value="11"/>
+      <location value="355"/>
+      <location value="39"/>
+      <location value="266"/>
+      <location value="190"/>
+      We extend the Granite tokenizer [23] in two ways. First, every DocLang tag, attribute value and location coordinate becomes a dedicated single token, so that a table cell or a bounding-box coordinate is encoded as one token. Tag sequences that commonly follow each other are additionally merged into a single token. Second, the base vocabulary encodes many Chinese, Japanese, Korean and Arabic characters as several byte-level tokens, which makes CJK pages long and their characters hard to predict. We add 32,000 tokens for Han characters, Hangul syllables, Arabic script and Kana, chosen by how often each character is split in document text, for a vocabulary of about 133k tokens. The vocabulary change is introduced as a separate step during document pre-training, so its effect can be isolated (Section 7.2).
+    </text>
+    <heading level="2">
+      <location value="269"/>
+      <location value="192"/>
+      <location value="317"/>
+      <location value="110"/>
+      <location value="320"/>
+      <location value="113"/>
+      <location value="272"/>
+      <location value="195"/>
+      <marker>5.5</marker> Density router (Granite Docling V2 500M)
+    </heading>
+    <text>
+      <location value="273"/>
+      <location value="196"/>
+      <location value="361"/>
+      <location value="47"/>
+      <location value="372"/>
+      <location value="59"/>
+      <location value="284"/>
+      <location value="208"/>
+      Dense pages, such as newspapers or Chinese text in small print, carry more characters per tile than 64 vision tokens can resolve, while most pages do not. Granite Docling V2 500M therefore has two routes: a coarse route with 64 tokens per tile and a fine route with a second connector that produces 256 tokens per tile.
+    </text>
+    <text>
+      <location value="285"/>
+      <location value="209"/>
+      <location value="373"/>
+      <location value="59"/>
+      <location value="396"/>
+      <location value="83"/>
+      <location value="308"/>
+      <location value="233"/>
+      <![CDATA[A small router reads the vision-encoder features of the page's tiles: it attention-pools the patches of each tile, averages the tiles, and passes the result through a two-layer MLP of hidden size 128 (about 105 parameters) to a single score. When the score reaches 0.4, the page is encoded again on the fine route; the threshold is below one half because routing a dense page to the coarse route reduces accuracy, whereas an unnecessary use of the fine route only increases computation. The router is trained alongside the model on the page-level label "dense" (a page with a long target), with a loss weight of 0.1 and its input detached, so that it does not change the vision encoder; during training the route follows the label, so that each connector is trained at its own compression rate.]]>
+    </text>
+    <text>
+      <location value="308"/>
+      <location value="234"/>
+      <location value="396"/>
+      <location value="84"/>
+      <location value="411"/>
+      <location value="99"/>
+      <location value="323"/>
+      <location value="249"/>
+      In an offline evaluation on frozen encoder features, the router separates dense from sparse pages with an AUC above 0.93 on Chinese, Arabic and Latin-script sources, and on a stratified sample of 300 OmniDocBench 1.6 pages it sends 31% of the pages to the fine route. In an experiment on OmniDocBench, encoding the densest pages on the fine route raised their recall by about 0.10, and by 0.07 on Chinese pages, while the other pages were unchanged.
+    </text>
+    <heading level="2">
+      <location value="326"/>
+      <location value="252"/>
+      <location value="345"/>
+      <location value="220"/>
+      <location value="349"/>
+      <location value="224"/>
+      <location value="330"/>
+      <location value="256"/>
+      <marker>6</marker> Data Engine
+    </heading>
+    <text>
+      <location value="332"/>
+      <location value="259"/>
+      <location value="420"/>
+      <location value="108"/>
+      <location value="434"/>
+      <location value="123"/>
+      <location value="346"/>
+      <location value="273"/>
+      The data engine operates on a pool of about 76 million pages from 50 datasets. Its largest real sources are FinePDFs [21] and arXiv; scanned pages and layout-annotated sets derived from DocLayNet are added to them, and synthetic pages, handwriting and single-element images complete the pool. For datasets that also serve as evaluation benchmarks, such as DocLayNet, only the training split is used for training; the test splits are used only for evaluation (Section 8).
+    </text>
+    <heading level="3">
+      <location value="348"/>
+      <location value="275"/>
+      <location value="363"/>
+      <location value="249"/>
+      <location value="366"/>
+      <location value="252"/>
+      <location value="351"/>
+      <location value="278"/>
+      Corpus statistics.
+    </heading>
+    <text>
+      <thread thread_id="31"/>
+      <location value="364"/>
+      <location value="247"/>
+      <location value="436"/>
+      <location value="124"/>
+      <location value="439"/>
+      <location value="127"/>
+      <location value="367"/>
+      <location value="250"/>
+      Clustering full pages on visual embeddings gives 4,974 clusters, which a language<content> </content>
+    </text>
+    <text>
+      <thread thread_id="31"/>
+      <location value="351"/>
+      <location value="278"/>
+      <location value="439"/>
+      <location value="127"/>
+      <location value="462"/>
+      <location value="152"/>
+      <location value="374"/>
+      <location value="303"/>
+      model names; grouped into genres (Figure 5a), science papers are the largest block (29%), followed by forms (13%), government and legal documents (11%), patents (11%) and technical documents and manuals (7%), with business, education, news, tables, books, slides and unusual formats such as menus, music and maps accounting for the remainder. The pool holds about 58 billion tokens. A page has a median of 15 elements and 596 tokens, and DocLang markup accounts for only 21% of all tokens, the rest being text. Text blocks are half of the 2.0 billion annotated elements; forms with their fields and checkboxes make up about a tenth, more than tables (27 million), formulas (30 million) and code blocks (10 million) together (Figure 5b).
+    </text>
+    <heading level="3">
+      <location value="375"/>
+      <location value="304"/>
+      <location value="385"/>
+      <location value="287"/>
+      <location value="388"/>
+      <location value="289"/>
+      <location value="378"/>
+      <location value="307"/>
+      Languages.
+    </heading>
+    <text>
+      <thread thread_id="32"/>
+      <location value="386"/>
+      <location value="285"/>
+      <location value="464"/>
+      <location value="153"/>
+      <location value="467"/>
+      <location value="156"/>
+      <location value="389"/>
+      <location value="288"/>
+      English is the largest language of the full pre-training pool at about a third of the pages<content> </content>
+    </text>
+    <text>
+      <thread thread_id="32"/>
+      <location value="378"/>
+      <location value="307"/>
+      <location value="467"/>
+      <location value="156"/>
+      <location value="487"/>
+      <location value="178"/>
+      <location value="398"/>
+      <location value="329"/>
+      with text, and Chinese and Japanese together make up another third, mostly through the FinePDFs Asian-language subsets; a long tail of European languages, Cyrillic and Arabic-script text follows (Table 3). We estimate the split from page samples of each dataset: Chinese, Japanese, Korean, Arabic-script, Cyrillic and other non-Latin pages are identified by the script of the extracted text, and the language of Latin-script pages by the Lingua language detector [53]. The estimate covers nearly all of the 76 million pages of the pool; 10% of the covered pages contain too little text to classify (formulas, pictures, blank pages) and are excluded from the shares.
+    </text>
+    <heading level="3">
+      <location value="400"/>
+      <location value="330"/>
+      <location value="411"/>
+      <location value="311"/>
+      <location value="414"/>
+      <location value="314"/>
+      <location value="403"/>
+      <location value="333"/>
+      Real pages.
+    </heading>
+    <text>
+      <thread thread_id="33"/>
+      <location value="412"/>
+      <location value="310"/>
+      <location value="489"/>
+      <location value="179"/>
+      <location value="492"/>
+      <location value="182"/>
+      <location value="415"/>
+      <location value="313"/>
+      Real pages are labeled automatically. We first run the Docling pipeline, whose docling-
+    </text>
+    <text>
+      <thread thread_id="33"/>
+      <location value="403"/>
+      <location value="333"/>
+      <location value="492"/>
+      <location value="182"/>
+      <location value="497"/>
+      <location value="188"/>
+      <location value="409"/>
+      <location value="339"/>
+      parse backend renders PDFs to images quickly and faithfully across a wide range of fonts; text is extracted directly from born-digital PDFs and recovered with OCR for scanned pages. Key elements
+    </text>
+    <page_footer>
+      <layer value="furniture"/>
+      <location value="458"/>
+      <location value="271"/>
+      <location value="459"/>
+      <location value="268"/>
+      <location value="461"/>
+      <location value="271"/>
+      <location value="460"/>
+      <location value="273"/>
+      7
+    </page_footer>
+  </surface>
+  <page_break/>
+  <surface>
+    <location value="64"/><location value="73"/><location value="274"/><location value="64"/><location value="278"/><location value="487"/><location value="23"/><location value="493"/>
+    <picture>
+      <location value="96"/>
+      <location value="99"/>
+      <location value="252"/>
+      <location value="98"/>
+      <location value="252"/>
+      <location value="143"/>
+      <location value="92"/>
+      <location value="142"/>
+      <caption>
+        <location value="92"/>
+        <location value="144"/>
+        <location value="252"/>
+        <location value="145"/>
+        <location value="252"/>
+        <location value="164"/>
+        <location value="91"/>
+        <location value="163"/>
+        Figure 7. Two mechanisms of Stage 4. (a) On dense newspaper pages, completions continue a shared groundtruth prefix cut at an element boundary, so that every group reaches the late part of the page where columns are skipped and pages closed early. (b) Matching predicted to ground-truth elements turns one sequence reward into per-token advantages; an invalid output gets zero on every reward except tag balance.
+      </caption>
+      <text>
+        <location value="101"/>
+        <location value="101"/>
+        <location value="137"/>
+        <location value="101"/>
+        <location value="137"/>
+        <location value="104"/>
+        <location value="100"/>
+        <location value="104"/>
+        (a) Prefix-conditioned rollouts
+      </text>
+      <text>
+        <location value="97"/>
+        <location value="112"/>
+        <location value="109"/>
+        <location value="112"/>
+        <location value="109"/>
+        <location value="114"/>
+        <location value="97"/>
+        <location value="114"/>
+        ground truth
+      </text>
+      <text>
+        <location value="136"/>
+        <location value="107"/>
+        <location value="154"/>
+        <location value="107"/>
+        <location value="154"/>
+        <location value="108"/>
+        <location value="136"/>
+        <location value="109"/>
+        cut at an element boundary
+      </text>
+      <text>
+        <location value="97"/>
+        <location value="124"/>
+        <location value="108"/>
+        <location value="124"/>
+        <location value="108"/>
+        <location value="127"/>
+        <location value="96"/>
+        <location value="127"/>
+        16 sampled
+      </text>
+      <text>
+        <location value="95"/>
+        <location value="127"/>
+        <location value="108"/>
+        <location value="128"/>
+        <location value="108"/>
+        <location value="130"/>
+        <location value="94"/>
+        <location value="129"/>
+        continuations
+      </text>
+      <text>
+        <location value="112"/>
+        <location value="137"/>
+        <location value="140"/>
+        <location value="138"/>
+        <location value="140"/>
+        <location value="140"/>
+        <location value="112"/>
+        <location value="139"/>
+        shared ground-truth prefix (not trained on)
+      </text>
+      <text>
+        <location value="144"/>
+        <location value="138"/>
+        <location value="162"/>
+        <location value="137"/>
+        <location value="162"/>
+        <location value="140"/>
+        <location value="143"/>
+        <location value="140"/>
+        continuations differ where it
+      </text>
+      <text>
+        <location value="144"/>
+        <location value="140"/>
+        <location value="161"/>
+        <location value="140"/>
+        <location value="161"/>
+        <location value="142"/>
+        <location value="144"/>
+        <location value="142"/>
+        matters: skips, early stops
+      </text>
+      <text>
+        <location value="186"/>
+        <location value="99"/>
+        <location value="251"/>
+        <location value="99"/>
+        <location value="251"/>
+        <location value="103"/>
+        <location value="186"/>
+        <location value="103"/>
+        (b) Element-level credit assignment and validity gate
+      </text>
+      <text>
+        <location value="188"/>
+        <location value="113"/>
+        <location value="194"/>
+        <location value="113"/>
+        <location value="194"/>
+        <location value="115"/>
+        <location value="188"/>
+        <location value="116"/>
+        matched
+      </text>
+      <text>
+        <location value="201"/>
+        <location value="113"/>
+        <location value="205"/>
+        <location value="113"/>
+        <location value="205"/>
+        <location value="115"/>
+        <location value="201"/>
+        <location value="115"/>
+        partial
+      </text>
+      <text>
+        <location value="211"/>
+        <location value="113"/>
+        <location value="230"/>
+        <location value="113"/>
+        <location value="230"/>
+        <location value="115"/>
+        <location value="211"/>
+        <location value="115"/>
+        hallucinated matched
+      </text>
+      <text>
+        <location value="234"/>
+        <location value="113"/>
+        <location value="237"/>
+        <location value="113"/>
+        <location value="237"/>
+        <location value="115"/>
+        <location value="234"/>
+        <location value="115"/>
+        EOS
+      </text>
+      <text>
+        <location value="188"/>
+        <location value="108"/>
+        <location value="206"/>
+        <location value="108"/>
+        <location value="206"/>
+        <location value="109"/>
+        <location value="188"/>
+        <location value="110"/>
+        + quality + partial
+      </text>
+      <text>
+        <location value="208"/>
+        <location value="105"/>
+        <location value="222"/>
+        <location value="105"/>
+        <location value="222"/>
+        <location value="107"/>
+        <location value="208"/>
+        <location value="107"/>
+        - penalty, smaller if
+      </text>
+      <text>
+        <location value="210"/>
+        <location value="108"/>
+        <location value="219"/>
+        <location value="108"/>
+        <location value="219"/>
+        <location value="109"/>
+        <location value="210"/>
+        <location value="109"/>
+        siblings agree
+      </text>
+      <text>
+        <location value="230"/>
+        <location value="105"/>
+        <location value="240"/>
+        <location value="105"/>
+        <location value="240"/>
+        <location value="107"/>
+        <location value="230"/>
+        <location value="107"/>
+        credit = unread
+      </text>
+      <text>
+        <location value="228"/>
+        <location value="108"/>
+        <location value="242"/>
+        <location value="108"/>
+        <location value="242"/>
+        <location value="110"/>
+        <location value="228"/>
+        <location value="109"/>
+        ground-truth content
+      </text>
+      <text>
+        <location value="186"/>
+        <location value="119"/>
+        <location value="239"/>
+        <location value="118"/>
+        <location value="239"/>
+        <location value="120"/>
+        <location value="186"/>
+        <location value="121"/>
+        one rollout: per-token advantages from matching its elements to the ground truth
+      </text>
+      <text>
+        <location value="198"/>
+        <location value="127"/>
+        <location value="224"/>
+        <location value="126"/>
+        <location value="224"/>
+        <location value="128"/>
+        <location value="198"/>
+        <location value="128"/>
+        <![CDATA[<text>…<formula>…</text></formula>]]>
+      </text>
+      <text>
+        <location value="186"/>
+        <location value="132"/>
+        <location value="238"/>
+        <location value="132"/>
+        <location value="238"/>
+        <location value="134"/>
+        <location value="186"/>
+        <location value="135"/>
+        invalid DocLang: every reward except tag balance = 0, ranked last in its group
+      </text>
+    </picture>
+    <table>
+      <location value="90"/>
+      <location value="168"/>
+      <location value="252"/>
+      <location value="169"/>
+      <location value="251"/>
+      <location value="242"/>
+      <location value="84"/>
+      <location value="240"/>
+      <caption>
+        <location value="84"/>
+        <location value="243"/>
+        <location value="251"/>
+        <location value="245"/>
+        <location value="251"/>
+        <location value="254"/>
+        <location value="83"/>
+        <location value="253"/>
+        Table 4. The 37 rewards of Stage 4 and their weights. All rewards except tag balance are zeroed for completions that fail the validity gate.
+      </caption>
+      <ched/>
+      Family
+      <ched/>
+      Rewards (weight)
+      <nl/>
+      <fcel/>
+      Content
+      <fcel/>
+      content score of the evaluation scorer (15); recall (6); precision (3); F1, BLEU, edit distance on DocLang and on its Markdown export (1 each)
+      <nl/>
+      <fcel/>
+      Structure
+      <fcel/>
+      DocLang schema validity; tag balance (ungated); tag-sequence match; per-type element counts; element routing; picture skeleton (1 each); prompt compliance (0.25)
+      <nl/>
+      <fcel/>
+      Repetition
+      <fcel/>
+      <![CDATA[n-gram repetition (4); repeated blocks (4); duplicated blocks (3); loop-free fraction (1.5), all relative to the ground truth's own repetition]]>
+      <nl/>
+      <fcel/>
+      Tables
+      <fcel/>
+      TEDS, TEDS-structure, GriTS [52] topology and content, grid shape, header F1, cell look-up, cell- bag F1, numeric-cell fidelity, OTSL parseability (1 each)
+      <nl/>
+      <fcel/>
+      Formulas
+      <fcel/>
+      <![CDATA[formula markup kept as <formula> (3)]]>
+      <nl/>
+      <fcel/>
+      Layout
+      <fcel/>
+      matched-box IoU, region-level layout score (1 each); non-overlapping boxes (0.25)
+      <nl/>
+      <fcel/>
+      Length
+      <fcel/>
+      termination (1); length match, length overrun (0.25 each)
+      <nl/>
+    </table>
+    <text>
+      <thread thread_id="21"/>
+      <location value="82"/>
+      <location value="264"/>
+      <location value="252"/>
+      <location value="266"/>
+      <location value="251"/>
+      <location value="311"/>
+      <location value="79"/>
+      <location value="311"/>
+      and in our experience they change the scores of different systems by amounts comparable to the differences between strong models: averaging the same per-page scores over pages instead of weighting them by characters raises Chandra OCR 2 by 5.9 points and LightOnOCR 3 0.8B by 8.7 points, more than the 2.3 points that separate Granite Docling V2 2B from the next system. We therefore evaluate all systems under a common protocol: benchmarks re-annotated under one policy in DocLang, a single conversion path to DocLang for every system, and a single scorer. Scores, and for public benchmarks the underlying pages and predictions, are available in the Docling Benchmark Explorer (Figure 8)<marker><xref thread_id="24"/><superscript>1</superscript></marker>.
+    </text>
+    <heading level="3">
+      <location value="79"/>
+      <location value="314"/>
+      <location value="155"/>
+      <location value="315"/>
+      <location value="155"/>
+      <location value="320"/>
+      <location value="78"/>
+      <location value="319"/>
+      Sources of error in benchmark ground truth.
+    </heading>
+    <text>
+      <thread thread_id="34"/>
+      <location value="158"/>
+      <location value="315"/>
+      <location value="253"/>
+      <location value="314"/>
+      <location value="253"/>
+      <location value="320"/>
+      <location value="158"/>
+      <location value="320"/>
+      We observed three recurring issues. First, ground truth<content> </content>
+    </text>
+    <text>
+      <thread thread_id="34"/>
+      <location value="78"/>
+      <location value="319"/>
+      <location value="251"/>
+      <location value="320"/>
+      <location value="251"/>
+      <location value="405"/>
+      <location value="71"/>
+      <location value="407"/>
+      produced by a model: when an OCR or parsing model is used to create the ground truth, its errors become part of the ground truth and systems that make the same errors are favored. Second, layout annotation involves choices that are not uniquely determined by the page, for example whether content is a table or a list, the reading order of parallel regions, or whether a caption precedes or follows its element; a system that makes a different but valid choice is penalized. Third, the same content admits several serializations, most notably in formulas, where distinct LaTeX sources render identically. Beyond these systematic issues, the ground truth we started from contained plain defects, among them lost decimal points and diacritics (4x57 for a printed 4x5.7), bibliography entries prefixed with the first line of the next entry, text that is misspelled in the source document but was corrected in the ground truth, rotated tables with their column order reversed, tables without marked header cells, and pages missing most of their text. The scorer, finally, has to treat equivalent variants as equal for all systems without removing genuine differences: insufficient normalization penalizes equivalent output, while excessive normalization (for example dropping sub- and superscripts, or excluding captions and unmatched text) hides errors and inflates scores.
+    </text>
+    <heading level="3">
+      <location value="71"/>
+      <location value="410"/>
+      <location value="96"/>
+      <location value="410"/>
+      <location value="96"/>
+      <location value="416"/>
+      <location value="70"/>
+      <location value="416"/>
+      Ground truth.
+    </heading>
+    <text>
+      <thread thread_id="22"/>
+      <location value="98"/>
+      <location value="411"/>
+      <location value="250"/>
+      <location value="408"/>
+      <location value="250"/>
+      <location value="414"/>
+      <location value="98"/>
+      <location value="417"/>
+      Every benchmark is converted to native DocLang, which represents each page with<content> </content>
+    </text>
+    <text>
+      <thread thread_id="22"/>
+      <location value="70"/>
+      <location value="416"/>
+      <location value="250"/>
+      <location value="415"/>
+      <location value="250"/>
+      <location value="427"/>
+      <location value="69"/>
+      <location value="429"/>
+      its element types, reading order, layout boxes, table structure including header cells, and formulas in LaTeX. All benchmarks are re-annotated under a single policy for structure, reading order and<content> </content>
+    </text>
+    <footnote>
+      <thread thread_id="24"/>
+      <href uri="https://docling.ai/benchmarks/"/>
+      <location value="73"/>
+      <location value="434"/>
+      <location value="125"/>
+      <location value="433"/>
+      <location value="124"/>
+      <location value="438"/>
+      <location value="72"/>
+      <location value="439"/>
+      <marker><superscript>1</superscript></marker>https://docling.ai/benchmarks/
+    </footnote>
+    <page_footer>
+      <layer value="furniture"/>
+      <location value="158"/>
+      <location value="449"/>
+      <location value="163"/>
+      <location value="449"/>
+      <location value="162"/>
+      <location value="455"/>
+      <location value="158"/>
+      <location value="455"/>
+      12
+    </page_footer>
+  </surface>
+  <surface>
+    <location value="225"/><location value="86"/><location value="400"/><location value="8"/><location value="543"/><location value="340"/><location value="348"/><location value="463"/>
+    <picture>
+      <location value="263"/>
+      <location value="103"/>
+      <location value="394"/>
+      <location value="41"/>
+      <location value="411"/>
+      <location value="83"/>
+      <location value="279"/>
+      <location value="150"/>
+      <caption>
+        <location value="280"/>
+        <location value="152"/>
+        <location value="413"/>
+        <location value="85"/>
+        <location value="419"/>
+        <location value="101"/>
+        <location value="286"/>
+        <location value="169"/>
+        Figure 8. The evaluation framework. Benchmarks are re-annotated in DocLang under one policy, all system outputs are mapped to DocLang and scored by the same code, which also provides the RL content reward, and per-page score distributions and predictions can be inspected for the public benchmarks in the Docling Benchmark Explorer.
+      </caption>
+      <text>
+        <location value="271"/>
+        <location value="99"/>
+        <location value="282"/>
+        <location value="94"/>
+        <location value="283"/>
+        <location value="97"/>
+        <location value="272"/>
+        <location value="103"/>
+        Benchmarks
+      </text>
+      <text>
+        <location value="265"/>
+        <location value="107"/>
+        <location value="278"/>
+        <location value="101"/>
+        <location value="279"/>
+        <location value="103"/>
+        <location value="266"/>
+        <location value="109"/>
+        OmniDocBench 1.6
+      </text>
+      <text>
+        <location value="288"/>
+        <location value="96"/>
+        <location value="290"/>
+        <location value="95"/>
+        <location value="291"/>
+        <location value="97"/>
+        <location value="288"/>
+        <location value="98"/>
+        gold
+      </text>
+      <text>
+        <location value="267"/>
+        <location value="111"/>
+        <location value="276"/>
+        <location value="106"/>
+        <location value="276"/>
+        <location value="108"/>
+        <location value="267"/>
+        <location value="113"/>
+        DocLayNet v1
+      </text>
+      <text>
+        <location value="289"/>
+        <location value="100"/>
+        <location value="292"/>
+        <location value="99"/>
+        <location value="292"/>
+        <location value="101"/>
+        <location value="290"/>
+        <location value="102"/>
+        gold
+      </text>
+      <text>
+        <location value="268"/>
+        <location value="115"/>
+        <location value="277"/>
+        <location value="110"/>
+        <location value="278"/>
+        <location value="112"/>
+        <location value="269"/>
+        <location value="116"/>
+        DocLayNet v2
+      </text>
+      <text>
+        <location value="290"/>
+        <location value="104"/>
+        <location value="293"/>
+        <location value="102"/>
+        <location value="294"/>
+        <location value="104"/>
+        <location value="291"/>
+        <location value="106"/>
+        gold
+      </text>
+      <text>
+        <location value="269"/>
+        <location value="118"/>
+        <location value="280"/>
+        <location value="113"/>
+        <location value="281"/>
+        <location value="115"/>
+        <location value="270"/>
+        <location value="120"/>
+        Creative Layouts
+      </text>
+      <text>
+        <location value="292"/>
+        <location value="107"/>
+        <location value="294"/>
+        <location value="106"/>
+        <location value="295"/>
+        <location value="108"/>
+        <location value="292"/>
+        <location value="109"/>
+        gold
+      </text>
+      <text>
+        <location value="271"/>
+        <location value="122"/>
+        <location value="278"/>
+        <location value="119"/>
+        <location value="279"/>
+        <location value="120"/>
+        <location value="271"/>
+        <location value="124"/>
+        MDPBench
+      </text>
+      <text>
+        <location value="292"/>
+        <location value="111"/>
+        <location value="296"/>
+        <location value="110"/>
+        <location value="296"/>
+        <location value="112"/>
+        <location value="293"/>
+        <location value="113"/>
+        silver
+      </text>
+      <text>
+        <location value="272"/>
+        <location value="126"/>
+        <location value="280"/>
+        <location value="122"/>
+        <location value="280"/>
+        <location value="123"/>
+        <location value="272"/>
+        <location value="127"/>
+        ParseBench
+      </text>
+      <text>
+        <location value="294"/>
+        <location value="115"/>
+        <location value="297"/>
+        <location value="114"/>
+        <location value="297"/>
+        <location value="115"/>
+        <location value="294"/>
+        <location value="116"/>
+        silver
+      </text>
+      <text>
+        <location value="273"/>
+        <location value="129"/>
+        <location value="283"/>
+        <location value="124"/>
+        <location value="284"/>
+        <location value="126"/>
+        <location value="274"/>
+        <location value="131"/>
+        olmOCR-Bench
+      </text>
+      <text>
+        <location value="295"/>
+        <location value="118"/>
+        <location value="298"/>
+        <location value="117"/>
+        <location value="299"/>
+        <location value="118"/>
+        <location value="295"/>
+        <location value="120"/>
+        silver
+      </text>
+      <text>
+        <location value="274"/>
+        <location value="133"/>
+        <location value="284"/>
+        <location value="128"/>
+        <location value="284"/>
+        <location value="130"/>
+        <location value="275"/>
+        <location value="135"/>
+        RealDocBench
+      </text>
+      <text>
+        <location value="296"/>
+        <location value="122"/>
+        <location value="299"/>
+        <location value="120"/>
+        <location value="300"/>
+        <location value="122"/>
+        <location value="297"/>
+        <location value="124"/>
+        silver
+      </text>
+      <text>
+        <location value="275"/>
+        <location value="137"/>
+        <location value="286"/>
+        <location value="132"/>
+        <location value="286"/>
+        <location value="133"/>
+        <location value="276"/>
+        <location value="139"/>
+        ParseBench v2
+      </text>
+      <text>
+        <location value="296"/>
+        <location value="126"/>
+        <location value="301"/>
+        <location value="124"/>
+        <location value="301"/>
+        <location value="126"/>
+        <location value="297"/>
+        <location value="128"/>
+        bronze
+      </text>
+      <text>
+        <location value="277"/>
+        <location value="141"/>
+        <location value="281"/>
+        <location value="138"/>
+        <location value="282"/>
+        <location value="140"/>
+        <location value="277"/>
+        <location value="142"/>
+        VAREX
+      </text>
+      <text>
+        <location value="298"/>
+        <location value="130"/>
+        <location value="302"/>
+        <location value="128"/>
+        <location value="302"/>
+        <location value="130"/>
+        <location value="298"/>
+        <location value="132"/>
+        bronze
+      </text>
+      <text>
+        <location value="300"/>
+        <location value="96"/>
+        <location value="327"/>
+        <location value="83"/>
+        <location value="327"/>
+        <location value="86"/>
+        <location value="301"/>
+        <location value="98"/>
+        Native DocLang ground truth
+      </text>
+      <text>
+        <location value="302"/>
+        <location value="100"/>
+        <location value="326"/>
+        <location value="89"/>
+        <location value="327"/>
+        <location value="91"/>
+        <location value="303"/>
+        <location value="103"/>
+        · one representation for all
+      </text>
+      <text>
+        <location value="303"/>
+        <location value="103"/>
+        <location value="310"/>
+        <location value="99"/>
+        <location value="311"/>
+        <location value="102"/>
+        <location value="304"/>
+        <location value="106"/>
+        systems
+      </text>
+      <text>
+        <location value="304"/>
+        <location value="106"/>
+        <location value="332"/>
+        <location value="92"/>
+        <location value="333"/>
+        <location value="94"/>
+        <location value="305"/>
+        <location value="108"/>
+        · original ground truth reviewed
+      </text>
+      <text>
+        <location value="305"/>
+        <location value="109"/>
+        <location value="315"/>
+        <location value="104"/>
+        <location value="316"/>
+        <location value="106"/>
+        <location value="306"/>
+        <location value="111"/>
+        by humans
+      </text>
+      <text>
+        <location value="306"/>
+        <location value="111"/>
+        <location value="329"/>
+        <location value="100"/>
+        <location value="330"/>
+        <location value="103"/>
+        <location value="307"/>
+        <location value="114"/>
+        · errors fixed, conventions
+      </text>
+      <text>
+        <location value="307"/>
+        <location value="114"/>
+        <location value="313"/>
+        <location value="111"/>
+        <location value="314"/>
+        <location value="114"/>
+        <location value="308"/>
+        <location value="117"/>
+        unified
+      </text>
+      <text>
+        <location value="336"/>
+        <location value="80"/>
+        <location value="353"/>
+        <location value="71"/>
+        <location value="354"/>
+        <location value="74"/>
+        <location value="337"/>
+        <location value="82"/>
+        One audited scorer
+      </text>
+      <text>
+        <location value="338"/>
+        <location value="84"/>
+        <location value="354"/>
+        <location value="76"/>
+        <location value="355"/>
+        <location value="78"/>
+        <location value="338"/>
+        <location value="87"/>
+        · same parsing and
+      </text>
+      <text>
+        <location value="338"/>
+        <location value="87"/>
+        <location value="350"/>
+        <location value="81"/>
+        <location value="351"/>
+        <location value="84"/>
+        <location value="340"/>
+        <location value="90"/>
+        normalization
+      </text>
+      <text>
+        <location value="340"/>
+        <location value="90"/>
+        <location value="361"/>
+        <location value="79"/>
+        <location value="362"/>
+        <location value="81"/>
+        <location value="340"/>
+        <location value="92"/>
+        · content F1 and 1-NED
+      </text>
+      <text>
+        <location value="341"/>
+        <location value="93"/>
+        <location value="363"/>
+        <location value="81"/>
+        <location value="364"/>
+        <location value="84"/>
+        <location value="342"/>
+        <location value="95"/>
+        · matched content, TEDS,
+      </text>
+      <text>
+        <location value="342"/>
+        <location value="95"/>
+        <location value="347"/>
+        <location value="92"/>
+        <location value="348"/>
+        <location value="95"/>
+        <location value="343"/>
+        <location value="98"/>
+        layout
+      </text>
+      <text>
+        <location value="381"/>
+        <location value="53"/>
+        <location value="389"/>
+        <location value="49"/>
+        <location value="390"/>
+        <location value="50"/>
+        <location value="381"/>
+        <location value="54"/>
+        page inspector
+      </text>
+      <text>
+        <location value="390"/>
+        <location value="77"/>
+        <location value="404"/>
+        <location value="70"/>
+        <location value="405"/>
+        <location value="72"/>
+        <location value="391"/>
+        <location value="78"/>
+        prediction ground truth
+      </text>
+      <text>
+        <location value="387"/>
+        <location value="92"/>
+        <location value="406"/>
+        <location value="82"/>
+        <location value="406"/>
+        <location value="84"/>
+        <location value="388"/>
+        <location value="93"/>
+        content reward in RL (Stage 4)
+      </text>
+      <text>
+        <location value="370"/>
+        <location value="98"/>
+        <location value="377"/>
+        <location value="94"/>
+        <location value="378"/>
+        <location value="96"/>
+        <location value="371"/>
+        <location value="100"/>
+        same scorer
+      </text>
+      <text>
+        <location value="370"/>
+        <location value="58"/>
+        <location value="374"/>
+        <location value="56"/>
+        <location value="374"/>
+        <location value="58"/>
+        <location value="371"/>
+        <location value="59"/>
+        ···
+      </text>
+    </picture>
+    <table>
+      <location value="287"/>
+      <location value="174"/>
+      <location value="420"/>
+      <location value="106"/>
+      <location value="446"/>
+      <location value="168"/>
+      <location value="310"/>
+      <location value="242"/>
+      <caption>
+        <location value="311"/>
+        <location value="244"/>
+        <location value="447"/>
+        <location value="170"/>
+        <location value="457"/>
+        <location value="195"/>
+        <location value="321"/>
+        <location value="271"/>
+        Table 5. Evaluation benchmarks. All ground truth is annotated natively in DocLang and verified as described in Section 8. All benchmarks are reviewed and annotated by humans, but to different degrees; the Benchmark Explorer rates the reference quality of each benchmark as gold (human annotations, rigorously reviewed and cross-checked), silver (semi-automated annotations with detailed human review) or bronze (semi-automated annotations with partial human review), and we recommend checking this rating before comparing scores across benchmarks.
+      </caption>
+      <ched/>
+      Benchmark
+      <ched/>
+      Scope
+      <ched/>
+      Pages
+      <ched/>
+      Access
+      <ched/>
+      Reference
+      <nl/>
+      <rhed/>
+      OmniDocBench 1.6 [45]
+      <fcel/>
+      10 document types, Chinese and English
+      <fcel/>
+      1,649
+      <fcel/>
+      public
+      <fcel/>
+      gold
+      <nl/>
+      <rhed/>
+      DocLayNet v1 [47]
+      <fcel/>
+      6 categories of English documents
+      <fcel/>
+      4,999
+      <fcel/>
+      public
+      <fcel/>
+      gold
+      <nl/>
+      <rhed/>
+      MDPBench [35]
+      <fcel/>
+      17 languages (subset of 3,400 pages)
+      <fcel/>
+      673
+      <fcel/>
+      public
+      <fcel/>
+      silver
+      <nl/>
+      <rhed/>
+      ParseBench [67]
+      <fcel/>
+      charts, layouts, tables, text
+      <fcel/>
+      2,023
+      <fcel/>
+      public
+      <fcel/>
+      silver
+      <nl/>
+      <rhed/>
+      ParseBench v2 [67]
+      <fcel/>
+      charts, forms, tables, layouts, text
+      <fcel/>
+      4,297
+      <fcel/>
+      public
+      <fcel/>
+      bronze
+      <nl/>
+      <rhed/>
+      olmOCR-Bench [48]
+      <fcel/>
+      math, old scans, tables, tiny text
+      <fcel/>
+      1,403
+      <fcel/>
+      public
+      <fcel/>
+      silver
+      <nl/>
+      <rhed/>
+      RealDocBench [26]
+      <fcel/>
+      finance, medical, mortgage and supply-chain documents
+      <fcel/>
+      580
+      <fcel/>
+      public
+      <fcel/>
+      silver
+      <nl/>
+      <rhed/>
+      VAREX [6]
+      <fcel/>
+      complex forms
+      <fcel/>
+      1,777
+      <fcel/>
+      public
+      <fcel/>
+      bronze
+      <nl/>
+      <rhed/>
+      DocLayNet v2 (internal)
+      <fcel/>
+      text, tables, pictures, formulas, code
+      <fcel/>
+      2,067
+      <fcel/>
+      held out
+      <fcel/>
+      gold
+      <nl/>
+      <rhed/>
+      Creative Layouts (internal)
+      <fcel/>
+      22 categories of heavily styled creative designs
+      <fcel/>
+      1,034
+      <fcel/>
+      held out
+      <fcel/>
+      gold
+      <nl/>
+    </table>
+    <text>
+      <thread thread_id="22"/>
+      <location value="324"/>
+      <location value="281"/>
+      <location value="462"/>
+      <location value="204"/>
+      <location value="481"/>
+      <location value="251"/>
+      <location value="343"/>
+      <location value="332"/>
+      caption placement. This annotation is largely manual: all 1,649 pages of OmniDocBench were reannotated by hand, and DocLayNet v1 and our two internal benchmarks were annotated by human annotators. To verify the text content, we additionally collected elements on which several strong VLMs agree with each other but disagree with the ground truth. Each disagreement was adjudicated by a frontier VLM, and cases with low judge confidence were resolved by human annotators. This procedure was repeated over several rounds, with the ground truth corrected after each round. The resulting annotations differ from the official ground truth of the public benchmarks (Table 5). Creative Layouts and DocLayNet v2 are internal and will not be released: we report only their aggregate scores and publish neither their pages, ground truth nor model outputs, so that they cannot leak into training data of future models.
+    </text>
+    <heading level="3">
+      <location value="344"/>
+      <location value="336"/>
+      <location value="370"/>
+      <location value="320"/>
+      <location value="372"/>
+      <location value="325"/>
+      <location value="346"/>
+      <location value="341"/>
+      Baseline outputs.
+    </heading>
+    <text>
+      <thread thread_id="35"/>
+      <location value="372"/>
+      <location value="320"/>
+      <location value="483"/>
+      <location value="253"/>
+      <location value="485"/>
+      <location value="257"/>
+      <location value="374"/>
+      <location value="324"/>
+      All systems that do not produce DocLang natively are converted with mapping<content> </content>
+    </text>
+    <text>
+      <thread thread_id="35"/>
+      <location value="346"/>
+      <location value="341"/>
+      <location value="484"/>
+      <location value="258"/>
+      <location value="500"/>
+      <location value="298"/>
+      <location value="361"/>
+      <location value="384"/>
+      code included in Docling, i.e. the same code that runs when the respective VLM is used in Docling's VLM pipeline. Each mapper translates the model's native output (Markdown, HTML, JSON with coordinates, or model-specific tokens) into DocLang as completely as that output permits. Information a model does not emit cannot be recovered; a model without coordinate output, for instance, yields no layout boxes. Since the mappers are public code, the scored DocLang can be reproduced from each model's raw output independently. The predictions of every system, with its run metadata, are available in the Benchmark Explorer (Section A); each baseline is run with the checkpoint, server settings and request parameters given in its model card or official client.
+    </text>
+    <heading level="3">
+      <location value="362"/>
+      <location value="387"/>
+      <location value="404"/>
+      <location value="361"/>
+      <location value="406"/>
+      <location value="366"/>
+      <location value="364"/>
+      <location value="392"/>
+      Matching and normalization.
+    </heading>
+    <text>
+      <thread thread_id="23"/>
+      <location value="405"/>
+      <location value="361"/>
+      <location value="500"/>
+      <location value="301"/>
+      <location value="502"/>
+      <location value="306"/>
+      <location value="406"/>
+      <location value="366"/>
+      Matched text, formulas, code, tables and layout are scored separately.<content> </content>
+    </text>
+    <text>
+      <thread thread_id="23"/>
+      <location value="364"/>
+      <location value="392"/>
+      <location value="503"/>
+      <location value="305"/>
+      <location value="505"/>
+      <location value="310"/>
+      <location value="366"/>
+      <location value="398"/>
+      For text, ground truth and prediction are split into spans in reading order (one per paragraph, head
+    </text>
+    <page_footer>
+      <layer value="furniture"/>
+      <location value="440"/>
+      <location value="363"/>
+      <location value="443"/>
+      <location value="361"/>
+      <location value="445"/>
+      <location value="365"/>
+      <location value="441"/>
+      <location value="367"/>
+      13
+    </page_footer>
+  </surface>
+</doclang>
