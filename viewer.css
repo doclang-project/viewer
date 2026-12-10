@@ -4094,30 +4094,6 @@ figure:has(> .rendered-picture-description) > img {
   border-radius: 0.25rem;
 }
 
-/* A crop of a quadrilateral's upright bounds, with the quadrilateral marked as on the page view. */
-.rendered-picture-quad {
-  position: relative;
-  display: inline-block;
-  max-width: 100%;
-  line-height: 0;
-}
-
-.rendered-picture-quad > svg {
-  position: absolute;
-  inset: 1px; /* inside the image's border */
-  width: calc(100% - 2px);
-  height: calc(100% - 2px);
-  overflow: visible;
-  pointer-events: none;
-}
-
-.rendered-picture-quad polygon {
-  fill: color-mix(in srgb, var(--kind-picture) 14%, transparent);
-  stroke: var(--kind-picture);
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-
 .rendered-doc figure img.rendered-picture-unavailable {
   display: inline-block;
   min-width: 3rem;

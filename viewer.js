@@ -15059,7 +15059,7 @@ function pageCropRect(pageImg, box) {
   const scaleY = pageImg.naturalHeight / (box.resH || pageImg.naturalHeight);
   const sx = Math.max(0, box.x0 * scaleX);
   const sy = Math.max(0, box.y0 * scaleY);
-  return { sx, sy, sw: Math.min(pageImg.naturalWidth, box.x1 * scaleX) - sx, sh: Math.min(pageImg.naturalHeight, box.y1 * scaleY) - sy, scaleX, scaleY };
+  return { sx, sy, sw: Math.min(pageImg.naturalWidth, box.x1 * scaleX) - sx, sh: Math.min(pageImg.naturalHeight, box.y1 * scaleY) - sy };
 }
 
 /** Crops the upright bounds of `box` (in its own resW\u00D7resH document space) out of the full page image. */
@@ -15149,9 +15149,8 @@ async function applyPictureCropFallback(img, el, elementIds) {
   const box = elementId ? ctx.boxes.find((b) => b.elementId === elementId) : null;
   const pageUrl = box ? state?.pageImages?.get(page) : null;
   const pageImg = pageUrl ? await loadPageImageElement(pageUrl) : null;
-  // A quadrilateral's own slot in the Paged preview turns its content as on the page: there the content goes in upright.
-  const unwarp = Boolean(box?.quad && img.closest(".paged-el-slot-quad"));
-  const dataUrl = pageImg && box ? (unwarp ? cropPageQuadToDataUrl : cropPageRegionToDataUrl)(pageImg, box) : null;
+  // A quadrilateral's picture comes out upright, as it holds it (the Paged preview's slot turns it back as on the page).
+  const dataUrl = pageImg && box ? (box.quad ? cropPageQuadToDataUrl : cropPageRegionToDataUrl)(pageImg, box) : null;
 
   if (!dataUrl) {
     markPictureUnavailable(img);
@@ -15164,7 +15163,6 @@ async function applyPictureCropFallback(img, el, elementIds) {
   img.removeAttribute("aria-label");
   img.alt = el ? headChildText(el, "description") : "";
   img.src = dataUrl;
-  if (box.quad && !unwarp) outlineQuadOnCrop(img, box, pageImg);
   img.addEventListener(
     "load",
     () => {
@@ -15173,27 +15171,6 @@ async function applyPictureCropFallback(img, el, elementIds) {
     },
     { once: true },
   );
-}
-
-/** Marks, on a crop of a quadrilateral's upright bounds, the quadrilateral itself: as the page view outlines a picture. */
-function outlineQuadOnCrop(img, box, pageImg) {
-  const { sx, sy, sw, sh, scaleX, scaleY } = pageCropRect(pageImg, box);
-  let wrap = img.parentElement;
-  if (!wrap?.classList.contains("rendered-picture-quad")) {
-    wrap = document.createElement("span");
-    wrap.className = "rendered-picture-quad";
-    img.replaceWith(wrap);
-    wrap.appendChild(img);
-  }
-  wrap.querySelector("svg")?.remove();
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("viewBox", `0 0 ${sw} ${sh}`);
-  svg.setAttribute("preserveAspectRatio", "none");
-  svg.setAttribute("aria-hidden", "true");
-  const outline = document.createElementNS(SVG_NS, "polygon");
-  outline.setAttribute("points", box.quad.map(([x, y]) => `${x * scaleX - sx},${y * scaleY - sy}`).join(" "));
-  svg.appendChild(outline);
-  wrap.appendChild(svg);
 }
 
 function appendPictureFigureImage(figure, uri, captionEl, elementIds, ctx, el) {
