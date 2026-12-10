@@ -4479,6 +4479,11 @@ figure:has(> .rendered-picture-description) > img {
   font-size: 0.875rem;
 }
 
+/* A table wider than the column scrolls sideways in its own box (which its selection outlines), rather than spilling out. */
+.rendered-el.rendered-table:not(.paged-canvas *) {
+  overflow-x: auto;
+}
+
 .rendered-table caption {
   caption-side: top;
   margin-bottom: 0.35rem;
