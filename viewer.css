@@ -4108,6 +4108,11 @@ figure:has(> .rendered-picture-description) > img {
   color: var(--muted);
 }
 
+/* The Preview's Picture contents off: a picture's contents placed on the page are not shown. */
+.picture-contents-hidden .paged-picture-content {
+  display: none;
+}
+
 .rendered-picture-contents {
   margin-top: 0.5rem;
   font-size: 0.875rem;

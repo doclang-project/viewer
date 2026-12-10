@@ -573,6 +573,8 @@ let cropPictures = true;
 let clickableLinks = false;
 /** The Preview's chips on pictures, with their class and description (see pictureDetailsChip()). */
 let showPictureDetails = true;
+/** The Preview's picture contents: open in the Flowing layout, placed on the page in the Paged one. */
+let showReadingPictureContents = true;
 /** @type {"pageless" | "paged"} */
 let readingLayoutMode = "paged";
 /** The DocLang pane's view of choice, for any document; Raw is read-only for one that cannot be edited. @type {"visual" | "raw"} */
@@ -719,6 +721,7 @@ const els = {
   cropPicturesLabel: document.getElementById("crop-pictures-label"),
   clickableLinks: document.getElementById("clickable-links"),
   pictureDetails: document.getElementById("picture-details"),
+  readingPictureContents: document.getElementById("reading-picture-contents"),
   showCaptionLinks: document.getElementById("show-caption-links"),
   showCaptionLinksLabel: document.getElementById("show-caption-links-label"),
   layoutLayersLabel: document.getElementById("layout-layers-label"),
@@ -1123,6 +1126,11 @@ els.cropPictures?.addEventListener("change", () => {
 els.clickableLinks?.addEventListener("change", () => {
   clickableLinks = els.clickableLinks.checked;
   els.renderedPane?.classList.toggle("links-clickable", clickableLinks);
+  persistReadingOverlayPrefs();
+});
+els.readingPictureContents?.addEventListener("change", () => {
+  showReadingPictureContents = els.readingPictureContents.checked;
+  applyReadingPictureContents();
   persistReadingOverlayPrefs();
 });
 els.pictureDetails?.addEventListener("change", () => {
@@ -3348,6 +3356,16 @@ function syncReadingLayerCheckboxes() {
   els.renderedPane?.classList.toggle("links-clickable", clickableLinks);
   if (els.pictureDetails) els.pictureDetails.checked = showPictureDetails;
   els.renderedPane?.classList.toggle("picture-details-hidden", !showPictureDetails);
+  if (els.readingPictureContents) els.readingPictureContents.checked = showReadingPictureContents;
+  applyReadingPictureContents();
+}
+
+/** Opens or closes every picture's contents in the Flowing layout, and shows or hides them on the Paged one's pages. */
+function applyReadingPictureContents() {
+  els.renderedPane?.classList.toggle("picture-contents-hidden", !showReadingPictureContents);
+  for (const details of els.renderedPane?.querySelectorAll("details.rendered-picture-contents") ?? []) {
+    details.open = showReadingPictureContents;
+  }
 }
 
 function applyReadingBboxStyle() {
@@ -3395,6 +3413,7 @@ function loadReadingOverlayPrefs() {
     if (typeof data?.cropPictures === "boolean") cropPictures = data.cropPictures;
     if (typeof data?.clickableLinks === "boolean") clickableLinks = data.clickableLinks;
     if (typeof data?.pictureDetails === "boolean") showPictureDetails = data.pictureDetails;
+    if (typeof data?.pictureContents === "boolean") showReadingPictureContents = data.pictureContents;
   } catch {
     /* ignore invalid stored prefs */
   }
@@ -3402,7 +3421,7 @@ function loadReadingOverlayPrefs() {
 
 function persistReadingOverlayPrefs() {
   try {
-    localStorage.setItem(READING_OVERLAY_PREFS_STORAGE_KEY, JSON.stringify({ furniture: showReadingFurniture, background: showReadingBackground, bboxes: showReadingBboxes, bboxStyle: readingBboxStyle, cropPictures, clickableLinks, pictureDetails: showPictureDetails }));
+    localStorage.setItem(READING_OVERLAY_PREFS_STORAGE_KEY, JSON.stringify({ furniture: showReadingFurniture, background: showReadingBackground, bboxes: showReadingBboxes, bboxStyle: readingBboxStyle, cropPictures, clickableLinks, pictureDetails: showPictureDetails, pictureContents: showReadingPictureContents }));
   } catch {
     /* ignore quota / private mode */
   }
@@ -14231,6 +14250,11 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
     makeSlot(box.elementId, box, node);
   }
 
+  // A picture's contents placed on their own: shown or not with the Preview's Picture contents.
+  for (const slot of canvas.querySelectorAll(".paged-el-slot[data-element-id]")) {
+    if (isPictureContentElement(elById.get(slot.dataset.elementId))) slot.classList.add("paged-picture-content");
+  }
+
   // A page with content but nothing with a place on it (e.g. a model asked for some tasks only, without `<layout>`)
   // would come out blank: its content flows in the page instead, fitted to it as a slot's, and the Preview's header
   // says so (syncPagedFlowNote()). Not for a page still being written while it has but one element: its location
@@ -15230,6 +15254,7 @@ function renderPicture(el, elementIds, ctx) {
     if (bodyInner.textContent.trim()) {
       const details = document.createElement("details");
       details.className = "rendered-picture-contents";
+      details.open = showReadingPictureContents;
       const summary = document.createElement("summary");
       summary.textContent = "Picture contents";
       details.appendChild(summary);
