@@ -3683,6 +3683,7 @@ function initQuickHints() {
   document.addEventListener("mouseover", (e) => moveTitlesToHints(e.target), true);
   document.addEventListener("mousemove", (e) => {
     moveTitlesToHints(e.target); // a title set while the pointer was already there
+    if (e.buttons) return; // no hints on the way of a drag
     const el = quickHintOwner(e.target);
     if (el) {
       owner = el;
@@ -3692,7 +3693,8 @@ function initQuickHints() {
       hideCursorHint();
     }
   });
-  document.addEventListener("mousedown", () => {
+  // On pointerdown: a drag that cancels it (e.g. of a bbox handle) gets no mousedown.
+  document.addEventListener("pointerdown", () => {
     if (!owner) return;
     owner = null;
     hideCursorHint();
