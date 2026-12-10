@@ -158,7 +158,7 @@ const HEAD_TAGS = new Set([
 ]);
 const SEMANTIC_TAGS = new Set([
   "text", "heading", "footnote", "page_header", "page_footer", "field_region", "list", "table", "index",
-  "formula", "code", "picture", "marker", "group", "field_heading", "field_item", "key", "value", "hint",
+  "formula", "code", "picture", "marker", "group", "surface", "field_heading", "field_item", "key", "value", "hint",
   "caption", "page_break", "track",
 ]);
 const CELL_TOKENS = new Set(["fcel", "ecel", "ched", "rhed", "corn", "srow", "lcel", "ucel", "xcel", "nl"]);
@@ -169,7 +169,7 @@ const TABLE_CONTENT_CONTAINER_TAGS = new Set(["table", "tabular"]);
 const INDEX_CONTENT_CONTAINER_TAGS = new Set(["index"]);
 const RENDER_BLOCK_TAGS = new Set([
   "text", "heading", "field_heading", "footnote", "page_header", "page_footer", "list", "code", "formula", "picture", "group",
-  "field_region", "field_item",
+  "surface", "field_region", "field_item",
   "table", "index", "tabular",
   "track",
 ]);
@@ -585,7 +585,7 @@ let showLayoutBackground = true;
 /** Element types (tag names) offered in the Overlays → Types filter, in panel order. */
 const OVERLAY_TYPE_FILTERS = [
   "text", "heading", "caption", "footnote", "page_header", "page_footer", "list", "table", "index",
-  "formula", "code", "picture", "marker", "group", "field_region", "field_heading", "field_item",
+  "formula", "code", "picture", "marker", "group", "surface", "field_region", "field_heading", "field_item",
   "key", "value", "hint",
 ];
 /** Types whose nested contents get their own toggle in the Types panel. */
@@ -6030,9 +6030,9 @@ async function revertActiveFile() {
 const TEXT_BLOCK_TYPES = [
   "text", "heading", "footnote", "page_header", "page_footer", "field_region", "field_item", "field_heading", "key", "value", "marker",
 ];
-/** The schema's top_level_cat: the only elements a <group> may hold. */
+/** The schema's top_level_cat: the only elements a <group> or <surface> may hold. */
 const TOP_LEVEL_TYPES = new Set([
-  "text", "heading", "code", "formula", "page_header", "page_footer", "footnote", "list", "group", "field_region",
+  "text", "heading", "code", "formula", "page_header", "page_footer", "footnote", "list", "group", "surface", "field_region",
   "field_heading", "field_item", "key", "value", "picture", "table", "index", "track",
 ]);
 const CONVERTIBLE_TYPES = [...TEXT_BLOCK_TYPES, "group", "list"];
@@ -6041,7 +6041,7 @@ const CONTENT_WRAPPER_TYPES = new Set(["text", "heading", "field_heading", "foot
 /** Types that carry text of their own. Containers such as group and list only hold other elements. */
 const TEXT_EDITABLE_TYPES = new Set([...TEXT_BLOCK_TYPES, "code", "formula"]);
 /** Types that may hold nested block elements (the schema's top_level_cat group). */
-const CHILD_CONTAINER_TYPES = new Set(["group", ...TEXT_BLOCK_TYPES]);
+const CHILD_CONTAINER_TYPES = new Set(["group", "surface", ...TEXT_BLOCK_TYPES]);
 /** Blocks with a bbox of their own that can be added to, drawn or deleted. */
 const BBOX_BLOCK_TYPES = new Set([...RENDER_BLOCK_TAGS, "key", "value", "marker"]);
 /** Type-specific attributes, as enumerated by the schema. */
@@ -12195,7 +12195,7 @@ function elementKindKey(kind) {
   if (kind === "tabular") return "table";
   const known = new Set([
     "text", "heading", "list", "ldiv", "table", "index", "formula", "code", "picture",
-    "group", "footnote", "page_header", "page_footer", "caption", "track",
+    "group", "surface", "footnote", "page_header", "page_footer", "caption", "track",
   ]);
   return known.has(kind) ? kind : "default";
 }
@@ -14306,6 +14306,19 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
       return;
     }
 
+    // A <surface> (e.g. a photographed sheet) is where its contents are, each at its own place on the page: they get
+    // their slots, and its own location an empty one beneath them.
+    if (localName(el) === "surface") {
+      const surfaceId = elementIds.get(el);
+      const surfaceBox = boxById.get(surfaceId);
+      if (surfaceBox) {
+        makeSlot(surfaceId, surfaceBox, document.createElement("div"));
+        canvas.insertBefore(canvas.lastChild, canvas.firstChild);
+      }
+      for (const child of childElements(el)) placeElement(child);
+      return;
+    }
+
     // A bbox-less wrapper (e.g. a <heading> around a <field_region>, or a <text> made of
     // several located <text>/<picture>/<value> parts) can't be positioned itself: place
     // each located child in its own slot instead of dropping the lot.
@@ -14570,6 +14583,12 @@ function renderBlockElement(el, elementIds, ctx) {
       return renderPicture(el, elementIds, ctx);
     case "track":
       return renderTrack(el, elementIds, ctx);
+    case "surface": {
+      const div = document.createElement("div");
+      div.className = "rendered-surface";
+      appendRenderedBodyBlocks(div, el, elementIds);
+      return wrapRendered(el, div, elementId);
+    }
     case "group": {
       const figure = document.createElement("figure");
       figure.className = "rendered-group";
