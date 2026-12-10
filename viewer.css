@@ -1,6 +1,9 @@
 /* The Paged Preview's page is a sheet of paper, like the page image beside it: light in either theme. */
 :root,
 :root[data-theme="dark"] .paged-canvas {
+  /* The margin around a page, for locations off it: a hatch from a tile, so each line comes out alike (a 1px gradient
+     line does not). */
+  --off-page-hatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M-2 2l4-4M0 8l8-8M6 10l4-4' stroke='%23888' stroke-opacity='.35' stroke-width='1'/%3E%3C/svg%3E");
   color-scheme: light;
   --bg: #f4f4f5;
   --panel: #ffffff;
@@ -1857,6 +1860,21 @@ body.pane-drag-active .pane-splitter {
   border-radius: 0.25rem;
 }
 
+/* A Paged page with room around it for locations off it: the page is .paged-sheet, in a margin marked as no part of
+   it, as the Original's (.page-view.has-page-margin). */
+.paged-canvas.has-paged-frame {
+  isolation: isolate;
+  background: var(--off-page-hatch);
+}
+
+.paged-sheet {
+  position: absolute;
+  z-index: -1;
+  background: var(--page-bg);
+  outline: 1px solid var(--border);
+  pointer-events: none;
+}
+
 .paged-el-slot {
   position: absolute;
   overflow: hidden;
@@ -2529,10 +2547,10 @@ button.validation-issue:focus-visible {
 
 .page-view svg.token-layer {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  top: var(--page-inset-t, 0);
+  left: var(--page-inset-l, 0);
+  width: var(--page-img-w, 100%);
+  height: var(--page-img-h, 100%);
   pointer-events: none;
   overflow: hidden;
 }
@@ -3169,6 +3187,15 @@ pre.markup {
   max-height: none;
   border: none;
   border-radius: 0;
+}
+
+/* Room around a page for locations off it (e.g. a photographed sheet's corners), marked as no part of the page. */
+.page-view.has-page-margin {
+  background: var(--off-page-hatch);
+}
+
+.page-view.has-page-margin > img {
+  outline: 1px solid var(--border);
 }
 
 .page-view img:not([data-layout-ready]) {

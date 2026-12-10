@@ -9802,13 +9802,17 @@ function buildLiveOverlay(wrap, img, pageNum, segment, elementIds, boxes) {
   const { defaultResolution } = state;
   const pagedCanvas = els.renderedPane && livePaneRoot(els.renderedPane).querySelector(".paged-canvas");
   if (pagedCanvas && img.naturalWidth && img.naturalHeight) {
-    pagedCanvas.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-    pagedCanvas.dataset.aspectW = String(img.naturalWidth);
-    pagedCanvas.dataset.aspectH = String(img.naturalHeight);
+    setPagedCanvasShape(pagedCanvas, img.naturalWidth, img.naturalHeight);
     fitPagedCanvas();
   }
 
   wrap.querySelector(":scope > svg.overlay")?.remove();
+  // Locations moved off the page or back (e.g. by an edit): the page takes its new margin first.
+  if (img.naturalWidth && syncPageMargin(img)) {
+    resetPageLayoutCache();
+    if (pageStream) applyStreamImageSize(img);
+    else applyPageImageSize(img);
+  }
   const readingOrderSteps = collectReadingOrderSteps(segment, elementIds, boxes, state.readingOrder);
   state.pageViewOverlay = { boxes, readingOrderSteps };
   if (boxes.length) wrap.appendChild(buildLiveOverlaySvg(img, pageNum, segment, elementIds, boxes, readingOrderSteps));
@@ -10365,7 +10369,7 @@ function onStreamImageLoad(page) {
   applyBboxVisibility();
   // The Paged Preview's page takes the shape of this page; the follower the leader's place.
   const canvas = els.renderedPane && pageBlockFor(els.renderedPane, page.pageNum)?.querySelector(".paged-canvas");
-  if (canvas && canvas.dataset.aspectW !== String(page.img.naturalWidth)) {
+  if (canvas && canvas.dataset.imgW !== String(page.img.naturalWidth)) {
     setPagedCanvasAspect(canvas, page.pageNum);
     fitPagedCanvas();
   }
@@ -10376,9 +10380,14 @@ function applyStreamImageSize(img) {
   const aspect = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : pageStream.fallbackAspect;
   // A page not loaded yet is sized as one of the shape the stream expects.
   const naturalW = img.naturalWidth || OVERLAY_REF_IMAGE_WIDTH;
-  const w = Math.max(1, Math.floor(fitScaleFor(naturalW, naturalW * aspect) * naturalW * pageZoomFactor()));
+  syncPageMargin(img);
+  const m = img.parentElement?.pageMargin;
+  const fx = m ? 1 + m.l + m.r : 1;
+  const fy = m ? 1 + m.t + m.b : 1;
+  const w = Math.max(1, Math.floor(fitScaleFor(naturalW * fx, naturalW * aspect * fy) * naturalW * pageZoomFactor()));
   img.style.width = `${w}px`;
   img.style.height = `${Math.floor(w * aspect)}px`;
+  applyPageMarginBox(img, w, Math.floor(w * aspect));
   img.style.maxWidth = "none";
   img.style.maxHeight = "none";
   if (img.naturalWidth) img.dataset.layoutReady = "1";
@@ -10779,9 +10788,7 @@ function renderReadingPane(segment, elementIds, boxes, defaultResolution) {
     // than being stuck with the defaultResolution fallback until next page load.
     const existingImg = livePageImg();
     if (existingImg?.naturalWidth && existingImg?.naturalHeight) {
-      canvas.style.aspectRatio = `${existingImg.naturalWidth} / ${existingImg.naturalHeight}`;
-      canvas.dataset.aspectW = String(existingImg.naturalWidth);
-      canvas.dataset.aspectH = String(existingImg.naturalHeight);
+      setPagedCanvasShape(canvas, existingImg.naturalWidth, existingImg.naturalHeight);
     }
     els.renderedPane.appendChild(canvas);
     els.renderedPane.scrollTop = 0;
@@ -10917,11 +10924,7 @@ function sizePagedCanvas(canvas) {
 
 /** Gives a Paged page the shape of its page image, at once when the Original has it loaded, else once it loads. */
 function setPagedCanvasAspect(canvas, pageNum) {
-  const set = (img) => {
-    canvas.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-    canvas.dataset.aspectW = String(img.naturalWidth);
-    canvas.dataset.aspectH = String(img.naturalHeight);
-  };
+  const set = (img) => setPagedCanvasShape(canvas, img.naturalWidth, img.naturalHeight);
   const shown = pageStream?.pages[pageNum - 1]?.img ?? (pageNum === state?.currentPage ? livePageImg() : null);
   if (shown?.naturalWidth) {
     set(shown);
@@ -11002,8 +11005,10 @@ function onPreviewScrolled() {
 }
 
 function getCachedFitScale(img) {
-  const imgW = img?.naturalWidth || 0;
-  const imgH = img?.naturalHeight || 0;
+  // The page fits with its margin, if any (see pageMarginFor()).
+  const m = img?.parentElement?.pageMargin;
+  const imgW = (img?.naturalWidth || 0) * (m ? 1 + m.l + m.r : 1);
+  const imgH = (img?.naturalHeight || 0) * (m ? 1 + m.t + m.b : 1);
   const { w, h } = pageFitArea();
   const c = pageLayoutCache;
   if (c && c.w === w && c.h === h && c.imgW === imgW && c.imgH === imgH && c.mode === pageFitMode) return c.fitScale;
@@ -11012,8 +11017,62 @@ function getCachedFitScale(img) {
   return fitScale;
 }
 
+/** How far off the page its locations reach (e.g. a photographed sheet's corners), as fractions of the page's width
+ * and height per side, with room for the handles: the margin the Original shows around the page; null for none. */
+const PAGE_MARGIN_MAX = 0.5;
+const PAGE_MARGIN_PAD = 0.02;
+function offPageReach(boxes) {
+  let l = 0, t = 0, r = 0, b = 0;
+  for (const box of boxes ?? []) {
+    for (const [x, y] of box.quad ?? [[box.x0, box.y0], [box.x1, box.y1]]) {
+      const fx = x / box.resW;
+      const fy = y / box.resH;
+      l = Math.max(l, -fx);
+      r = Math.max(r, fx - 1);
+      t = Math.max(t, -fy);
+      b = Math.max(b, fy - 1);
+    }
+  }
+  // Not for rounding's sake.
+  const EPS = 1e-6;
+  [l, t, r, b] = [l, t, r, b].map((v) => (v > EPS ? v : 0));
+  if (!(l > 0 || t > 0 || r > 0 || b > 0)) return null;
+  const side = (v) => (v > 0 ? Math.min(PAGE_MARGIN_MAX, v + PAGE_MARGIN_PAD) : 0);
+  return { l: side(l), t: side(t), r: side(r), b: side(b) };
+}
+
+function pageMarginFor(pageNum) {
+  if (!state?.segments || !pageNum) return null;
+  const boxes = pageNum === state.currentPage && state.currentBoxes ? state.currentBoxes : pageContextFor(pageNum).boxes;
+  return offPageReach(boxes);
+}
+
+/** Takes the page's margin for its current locations onto its view (before sizing it); true if it changed. */
+function syncPageMargin(img) {
+  const wrap = img?.parentElement;
+  if (!wrap) return false;
+  const m = pageMarginFor(Number(wrap.dataset.page) || state?.currentPage);
+  const changed = JSON.stringify(m) !== JSON.stringify(wrap.pageMargin ?? null);
+  wrap.pageMargin = m;
+  return changed;
+}
+
+/** Lays the page's margin out around its image of `w` × `h` screen pixels. */
+function applyPageMarginBox(img, w, h) {
+  const wrap = img.parentElement;
+  const m = wrap?.pageMargin;
+  if (!wrap) return;
+  wrap.classList.toggle("has-page-margin", Boolean(m));
+  wrap.style.padding = m ? `${m.t * h}px ${m.r * w}px ${m.b * h}px ${m.l * w}px` : "";
+  wrap.style.setProperty("--page-inset-t", `${m ? m.t * h : 0}px`);
+  wrap.style.setProperty("--page-inset-l", `${m ? m.l * w : 0}px`);
+  wrap.style.setProperty("--page-img-w", `${w}px`);
+  wrap.style.setProperty("--page-img-h", `${h}px`);
+}
+
 function applyPageImageSize(img, pane = els.pagePane) {
   if (!img?.naturalWidth || !img.naturalHeight) return false;
+  syncPageMargin(img);
   pageZoomPercent = Math.max(pageZoomMin(), pageZoomPercent);
   const fitScale = getCachedFitScale(img, pane);
   const scale = fitScale * (pageZoomPercent / PAGE_ZOOM_DEFAULT);
@@ -11022,6 +11081,7 @@ function applyPageImageSize(img, pane = els.pagePane) {
   const nextW = `${w}px`;
   const nextH = `${h}px`;
   const unchanged = img.style.width === nextW && img.style.height === nextH;
+  applyPageMarginBox(img, w, h);
   if (!unchanged) {
     img.style.width = nextW;
     img.style.height = nextH;
@@ -12758,7 +12818,12 @@ function hitTestBoxes(boxes, img, x, y) {
 function buildOverlay(img, boxes, captionLinks = [], xrefLinks = [], readingOrderSteps = [], keyValueLinks = [], fragmentLinks = [], fragmentNavItems = [], defaultResolution = { width: 512, height: 512 }, { pageNum = null } = {}) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("overlay");
-  svg.setAttribute("viewBox", `0 0 ${img.naturalWidth} ${img.naturalHeight}`);
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const m = img.parentElement?.pageMargin;
+  // Over the page's margin too, where its locations reach off it: its coordinates stay the image's.
+  svg.setAttribute("viewBox", m ? `${-m.l * W} ${-m.t * H} ${W * (1 + m.l + m.r)} ${H * (1 + m.t + m.b)}` : `0 0 ${W} ${H}`);
+  if (m) svg.setAttribute("preserveAspectRatio", "none");
   svg.dataset.scaleKey = overlayScaleKey(img);
   svg.setAttribute("overflow", "hidden");
 
@@ -14064,17 +14129,71 @@ function rectToQuadMatrix3d(w, h, quad) {
   return `matrix3d(${m.join(", ")})`;
 }
 
+
+const PAGED_FRAME_RES = 100000;
+
+/**
+ * How a Paged page puts its page's locations on its canvas, or null for as they are: the page in its margin, where
+ * they reach off it, as the Original's (offPageReach()); the boxes given in the canvas's fractions.
+ */
+function pagedFrameFor(boxes) {
+  const margin = offPageReach(boxes);
+  if (!margin) return null;
+  const { l, t, r, b: bm } = margin;
+  const fw = 1 + l + r;
+  const fh = 1 + t + bm;
+  const R = PAGED_FRAME_RES;
+  const at = ([x, y], b) => [((x / b.resW + l) / fw) * R, ((y / b.resH + t) / fh) * R];
+  return {
+    margin,
+    boxes: boxes.map((b) => {
+      const [x0, y0] = at([b.x0, b.y0], b);
+      const [x1, y1] = at([b.x1, b.y1], b);
+      return { ...b, resW: R, resH: R, x0, y0, x1, y1, quad: b.quad?.map((p) => at(p, b)) };
+    }),
+  };
+}
+
+/** Shapes a Paged page for its page image of `imgW` × `imgH` pixels: the page's, with its margin. */
+function setPagedCanvasShape(canvas, imgW, imgH) {
+  const f = canvas.pagedFrame;
+  let w = imgW;
+  let h = imgH;
+  if (f) {
+    w *= 1 + f.margin.l + f.margin.r;
+    h *= 1 + f.margin.t + f.margin.b;
+  }
+  canvas.style.aspectRatio = `${w} / ${h}`;
+  canvas.dataset.aspectW = String(w);
+  canvas.dataset.aspectH = String(h);
+  canvas.dataset.imgW = String(imgW);
+}
+
 /** A page without markup comes out blank: a page of the page's size with nothing on it. */
 function buildPagedView(segment, elementIds, boxes, defaultResolution) {
+  const frame = pagedFrameFor(boxes);
+  if (frame) boxes = frame.boxes;
   const boxById = new Map(boxes.map((b) => [b.elementId, b]));
 
   const canvas = document.createElement("div");
   canvas.className = "paged-canvas";
+  canvas.pagedFrame = frame;
   const resW = defaultResolution?.width || 1;
   const resH = defaultResolution?.height || 1;
-  canvas.style.aspectRatio = `${resW} / ${resH}`;
-  canvas.dataset.aspectW = String(resW);
-  canvas.dataset.aspectH = String(resH);
+  setPagedCanvasShape(canvas, resW, resH);
+  delete canvas.dataset.imgW; // not the page image's yet
+  if (frame) {
+    // The page in its margin.
+    const { l, t, r, b } = frame.margin;
+    const sheet = document.createElement("div");
+    sheet.className = "paged-sheet";
+    sheet.style.left = `${(l / (1 + l + r)) * 100}%`;
+    sheet.style.top = `${(t / (1 + t + b)) * 100}%`;
+    sheet.style.width = `${(1 / (1 + l + r)) * 100}%`;
+    sheet.style.height = `${(1 / (1 + t + b)) * 100}%`;
+    canvas.classList.add("has-paged-frame");
+    canvas.appendChild(sheet);
+  }
 
   const makeSlot = (elementId, box, node) => {
     const slot = document.createElement("div");
