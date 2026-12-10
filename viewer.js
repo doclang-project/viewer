@@ -1218,9 +1218,20 @@ renderSampleCards();
 setTimeout(() => {
   if (suppressDemoLoad) return;
   const samples = viewerSamples();
-  if (startsOn("demo") && samples.length) openSamplesAtLaunch(samples);
+  const picked = isAvailable("demo") ? urlSample(samples) : null;
+  // The sample the URL picks is shown first, also with the samples not opening on launch; the others open next to it.
+  if (picked) openSamplesAtLaunch([picked, ...(startsOn("demo") ? samples.filter((s) => s !== picked) : [])]);
+  else if (startsOn("demo") && samples.length) openSamplesAtLaunch(samples);
   else setDemoLoading(false); // the page starts out showing "Loading sample…": the start screen instead
 }, 0);
+
+/** The sample the URL picks (`?sample=`), by its archive's file name, with or without its extension; else null. */
+function urlSample(samples) {
+  const name = new URLSearchParams(location.search).get("sample")?.trim().toLowerCase();
+  if (!name) return null;
+  const fileName = (sample) => decodeURIComponent(sample.file.split(/[?#]/)[0].split("/").pop() ?? "").toLowerCase();
+  return samples.find((s) => fileName(s) === name || fileName(s).replace(/\.[^.]*$/, "") === name) ?? null;
+}
 
 /**
  * The start screen's samples: the deployment's (`samples` in config.js), else the built-in ones (demo-data.js).
