@@ -16663,7 +16663,37 @@ function resolveArchiveUri(uri) {
   // Reject any other scheme (http, https, blob, javascript, …) and protocol-relative URLs.
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return null;
 
-  return state?.assetUrls?.get(normalizeArchivePath(trimmed)) ?? null;
+  const assets = state?.assetUrls;
+  if (!assets) return null;
+  const part = archivePartOfReference(trimmed);
+  // An invalid reference is tolerated: as written, it may still name a part (e.g. a space left unencoded).
+  return (part && assets.get(part)) ?? assets.get(normalizeArchivePath(trimmed)) ?? null;
+}
+
+/**
+ * The archive part a relative IRI reference names (DocLang 0.12): resolved from the archive root, without its query
+ * and fragment, its dot segments removed and its percent-encoding decoded (`my%20chart.png` → `my chart.png`).
+ * Null for one that would leave the archive, or that cannot be decoded.
+ */
+function archivePartOfReference(ref) {
+  const path = normalizeArchivePath(ref.replace(/[?#].*$/s, "")).replace(/^\/+/, "");
+  const segments = [];
+  for (const seg of path.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      if (!segments.length) return null;
+      segments.pop();
+      continue;
+    }
+    try {
+      segments.push(decodeURIComponent(seg));
+    } catch {
+      return null;
+    }
+  }
+  // A decoded segment that is itself a path (an encoded `/` or `..`) names no part.
+  if (segments.some((seg) => seg.includes("/") || seg === "..")) return null;
+  return segments.length ? segments.join("/") : null;
 }
 
 function revokeDocumentState(docState) {
