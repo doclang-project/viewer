@@ -1902,7 +1902,8 @@ body.pane-drag-active .pane-splitter {
   pointer-events: none;
 }
 
-.paged-canvas > .live-waiting {
+.paged-canvas > .live-waiting,
+.paged-el-slot > .live-waiting {
   position: absolute;
   z-index: 2;
 }

@@ -60,6 +60,7 @@ They hold for the visit they are on, and never change what the user has chosen a
 | `panes` | from `files`, `original`, `markup` (the DocLang pane), `preview`, comma-separated | the panes to show, e.g. `panes=markup,preview` |
 | `markup` | `visual`, `raw`, `tokens` | the DocLang pane's view: formatted, the source as it is, or formatted with its tokens |
 | `preview` | `paged`, `flowing` | the Preview's layout |
+| `sample` | a sample's file name, with or without its extension | opens that one of the [samples](#configjs) at launch, shown first (with the `demo` feature on, the others next to it), e.g. `sample=2611.37727-real-world`; a name no sample has is ignored, and so is the parameter with the `demo` feature `never` |
 | `header` | `hide` | leaves out the header, for a host that brings its own |
 | a feature's name | `on`, `off`, `always`, `never` | the feature's mode, e.g. `editing=never` for a read-only link |
 

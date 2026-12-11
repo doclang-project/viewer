@@ -1218,9 +1218,20 @@ renderSampleCards();
 setTimeout(() => {
   if (suppressDemoLoad) return;
   const samples = viewerSamples();
-  if (startsOn("demo") && samples.length) openSamplesAtLaunch(samples);
+  const picked = isAvailable("demo") ? urlSample(samples) : null;
+  // The sample the URL picks is shown first, also with the samples not opening on launch; the others open next to it.
+  if (picked) openSamplesAtLaunch([picked, ...(startsOn("demo") ? samples.filter((s) => s !== picked) : [])]);
+  else if (startsOn("demo") && samples.length) openSamplesAtLaunch(samples);
   else setDemoLoading(false); // the page starts out showing "Loading sample…": the start screen instead
 }, 0);
+
+/** The sample the URL picks (`?sample=`), by its archive's file name, with or without its extension; else null. */
+function urlSample(samples) {
+  const name = new URLSearchParams(location.search).get("sample")?.trim().toLowerCase();
+  if (!name) return null;
+  const fileName = (sample) => decodeURIComponent(sample.file.split(/[?#]/)[0].split("/").pop() ?? "").toLowerCase();
+  return samples.find((s) => fileName(s) === name || fileName(s).replace(/\.[^.]*$/, "") === name) ?? null;
+}
 
 /**
  * The start screen's samples: the deployment's (`samples` in config.js), else the built-in ones (demo-data.js).
@@ -1802,27 +1813,47 @@ function buildLiveWaiting(lines = 3) {
 
 /**
  * In the Paged Preview: the skeleton below the last element written of the page being written, all of it: its own box
- * and those of its parts, as a table's caption, written after the table's box, can be at its top.
+ * and those of its parts, as a table's caption, written after the table's box, can be at its top. On a surface still
+ * being written (a photographed sheet), it is on the surface, below the last element written on it, turned and in
+ * perspective with it.
  */
 function applyPagedLiveProgress(canvas, segment, elementIds, boxes) {
   if (!isLiveWritingSegment(segment)) return;
   const boxById = new Map(boxes.map((b) => [b.elementId, b]));
-  let last = null; // in page fractions
-  for (const top of segment) {
+  // The innermost surface still open with a location, and its slot, where the skeleton goes in the surface's own frame.
+  const surface = [...liveOpenElements()].reverse().find((el) => localName(el) === "surface" && boxById.has(elementIds.get(el)));
+  const surfaceId = surface && elementIds.get(surface);
+  const host = surface ? canvas.querySelector(`:scope > .paged-el-slot[data-element-id="${surfaceId}"]`) : canvas;
+  if (!host) return;
+  // Page fractions to the host's: through the surface's quadrilateral (or box), else as they are.
+  let toLocal = (x, y) => [x, y];
+  let scale = 1; // the page's height over the host's
+  if (surface) {
+    const s = boxById.get(surfaceId);
+    const quad = (s.quad ?? [[s.x0, s.y0], [s.x1, s.y0], [s.x1, s.y1], [s.x0, s.y1]]).map(([x, y]) => [x / s.resW, y / s.resH]);
+    toLocal = quadToUnitSquare(quad);
+    const side = ([ax, ay], [bx, by]) => Math.hypot((bx - ax) * (s.resW / s.resH), by - ay);
+    scale = 2 / (side(quad[0], quad[3]) + side(quad[1], quad[2]));
+  }
+  let last = null; // in the host's fractions
+  for (const top of surface ? childElements(surface) : segment) {
     if (top.nodeType !== Node.ELEMENT_NODE) continue;
     let union = null;
     for (const el of [top, ...top.getElementsByTagName("*")]) {
       const b = boxById.get(elementIds.get(el));
       if (!b) continue;
-      const r = { x0: b.x0 / b.resW, y0: b.y0 / b.resH, x1: b.x1 / b.resW, y1: b.y1 / b.resH };
+      const corners = (b.quad ?? [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]).map(([x, y]) => toLocal(x / b.resW, y / b.resH));
+      const xs = corners.map(([x]) => x);
+      const ys = corners.map(([, y]) => y);
+      const r = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
       union = union
         ? { x0: Math.min(union.x0, r.x0), y0: Math.min(union.y0, r.y0), x1: Math.max(union.x1, r.x1), y1: Math.max(union.y1, r.y1) }
         : r;
     }
     last = union ?? last;
   }
-  // Heights in % of the page's: three lines of body text, or one where only one fits below.
-  const line = 1.6;
+  // Heights in % of the host's: three lines of body text (as high as on the page), or one where only one fits below.
+  const line = 1.6 * scale;
   let lines = 3;
   let left = 8;
   let top = 5;
@@ -1843,7 +1874,7 @@ function applyPagedLiveProgress(canvas, segment, elementIds, boxes) {
   }
   const indicator = buildLiveWaiting(lines);
   Object.assign(indicator.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${lines * line}%` });
-  canvas.appendChild(indicator);
+  host.appendChild(indicator);
 }
 
 /** In the Flowing preview: the skeleton after what is written. */
@@ -4006,30 +4037,12 @@ function elementTokenSpan(data, el) {
 }
 
 /**
- * The token ranges that reveal an element as they are written: its own content, after its head and without what the
- * elements nested in it that reveal on their own hold (`nested`: their spans), such as a caption or the blocks on a
- * surface. Its reveal pauses while they are written and goes on with its own content after them.
+ * How much of an element is revealed once `c` tokens are written: evenly over all its tokens, its head and what is
+ * nested in it included, so a reveal moves on every token.
  */
-function ownRevealSegments(data, el, start, end, nested) {
-  const nodes = [...el.childNodes];
-  const head = nodes.slice(0, skipElementHeadNodes(nodes, 0)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
-  let segs = [[Math.max(start, ...head.map((n) => data.elementTokens.get(n)?.end ?? 0)), end]];
-  for (const [a, b] of nested) {
-    segs = segs.flatMap(([s, e]) => (b <= s || a >= e ? [[s, e]] : [[s, Math.max(s, a)], [Math.min(e, b), e]].filter(([x, y]) => y > x)));
-  }
-  return segs;
-}
-
-/** How much of an element is revealed once `c` tokens are written: of its own content; one with none, whole at `end`. */
-function revealProgress(segs, end, c) {
-  const total = segs.reduce((t, [a, b]) => t + b - a, 0);
-  if (!total) return c >= end ? 1 : 0;
-  return segs.reduce((t, [a, b]) => t + Math.min(b - a, Math.max(0, c - a)), 0) / total;
-}
-
-/** For each item ({el, start, end}, or its whole span apart: spanStart, spanEnd), the spans of the items nested in it. */
-function nestedSpans(items) {
-  return new Map(items.map((it) => [it, items.filter((o) => o !== it && it.el.contains(o.el)).map((o) => [o.spanStart ?? o.start, o.spanEnd ?? o.end])]));
+function revealProgress(start, end, c) {
+  if (end <= start) return c >= end ? 1 : 0;
+  return Math.min(1, Math.max(0, (c - start) / (end - start)));
 }
 
 /* ---- DocLang pane: tokens in place ------------------------------------ *
@@ -4359,13 +4372,52 @@ function highlightReplayElement(id) {
     markupEl,
     renderedEl,
     els.renderedPane && livePaneRoot(els.renderedPane).querySelector(`.paged-el-slot[data-element-id="${id}"]`),
-    ...(livePageView()?.querySelectorAll(`.bbox[data-element-id="${id}"]`) ?? []),
+    ...replayPageBoxes(id),
   ];
   for (const el of targets) el?.classList.add("selected", "token-current");
   renderedEl?.scrollIntoView({ block: "nearest" });
   // While a document is being written, the skeleton after it too, in the Flowing preview (in the Paged one it is on the page).
   if (renderedEl && isStreamingEntry(fileCatalog[activeFileIndex])) livePaneRoot(els.renderedPane).querySelector(".rendered-doc > .live-waiting")?.scrollIntoView({ block: "nearest" });
   applyBboxVisibility();
+}
+
+/**
+ * The Original's boxes for a traced element: its own, or else its nearest enclosing element's (a table's for a cell),
+ * unless that one holds boxes in its body (a surface, for the tags around its blocks): it shows its own outline then.
+ */
+function replayPageBoxes(id) {
+  const view = livePageView();
+  const boxed = (state.pageViewOverlay?.boxes ?? []).map((b) => state.idToElement?.get(b.elementId)).filter(Boolean);
+  const containers = new Set([...boxNesting(boxed)].filter(([, n]) => n.container).map(([el]) => el));
+  for (let el = state.idToElement?.get(id); view && el; el = el.parentElement) {
+    if (containers.has(el)) return [];
+    const elId = state.elementIds?.get(el);
+    const boxes = elId ? view.querySelectorAll(`.bbox[data-element-id="${elId}"]`) : [];
+    if (boxes.length) return [...boxes];
+  }
+  return [];
+}
+
+/**
+ * How boxed elements nest, for revealing them as they are written: for each, the boxed elements in its head (a table's
+ * or a picture's caption, written before its body), and whether it holds boxes in its body (a surface: a container,
+ * uncovered whole once they are all written, while they are uncovered as they go).
+ * @returns {Map<Element, { head: Element[], container: boolean }>}
+ */
+function boxNesting(boxedEls) {
+  const nesting = new Map(boxedEls.map((el) => [el, { head: [], container: false }]));
+  for (const el of boxedEls) {
+    const nodes = [...el.childNodes];
+    const head = new Set(nodes.slice(0, skipElementHeadNodes(nodes, 0)));
+    for (const o of boxedEls) {
+      if (o === el || !el.contains(o)) continue;
+      let top = o;
+      while (top.parentElement !== el) top = top.parentElement;
+      if (head.has(top)) nesting.get(el).head.push(o);
+      else nesting.get(el).container = true;
+    }
+  }
+  return nesting;
 }
 
 function svgEl(tag, attrs = {}) {
@@ -4377,7 +4429,7 @@ function svgEl(tag, attrs = {}) {
 // --- A document streaming in, without its tokens shown: what is written, revealed as it is written ---
 //
 // With the tokens shown, the token trace does it (see tokenLens.live), token by token. Without them, it goes by
-// element: the Original is veiled but where the written elements are (each whole once it is started), the pages after
+// element: the Original is veiled but where the written elements are (each whole once it is closed), the pages after
 // the one being written are veiled whole, and the element being written is highlighted in every pane.
 
 /** Whether the active document streams in and its tokens are not shown: the element-based effects apply. */
@@ -4395,17 +4447,22 @@ function syncLiveVeil(img) {
   const svg = svgEl("svg", { class: "token-layer live-veil is-replaying", viewBox: `0 0 ${W} ${H}` });
   const mask = svgEl("mask", { id: "live-veil-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H });
   mask.appendChild(svgEl("rect", { x: 0, y: 0, width: W, height: H, fill: "white" }));
-  // As in the trace, an element is not uncovered alongside the elements nested in it: one still open that holds an
-  // element with a box of its own stays veiled until it is closed.
-  const boxed = (state.pageViewOverlay?.boxes ?? []).map((b) => state.idToElement?.get(b.elementId)).filter(Boolean);
+  // An element still open, its end not known yet, stays veiled with its outline showing; uncovered whole once closed.
   const open = liveOpenElements();
-  const paused = new Set([...open].filter((el) => boxed.some((o) => o !== el && el.contains(o))));
+  const unit = W / (img.getBoundingClientRect().width || W); // image pixels per screen pixel
   for (const b of state.pageViewOverlay?.boxes ?? []) {
-    if (paused.has(state.idToElement?.get(b.elementId))) continue;
+    const el = state.idToElement?.get(b.elementId);
     const q = boxPixelQuad(b, img);
     const r = boxPixelRect(b, img);
-    if (q) mask.appendChild(svgEl("polygon", { points: wipePolygonPoints(q, 1), fill: "black" }));
-    else if (r.w > 0 && r.h > 0) mask.appendChild(svgEl("rect", { x: r.x, y: r.y, width: r.w, height: r.h, fill: "black" }));
+    const shape = (attrs) => (q
+      ? svgEl("polygon", { ...attrs, points: wipePolygonPoints(q, 1) })
+      : svgEl("rect", { ...attrs, x: r.x, y: r.y, width: r.w, height: r.h }));
+    if (!q && !(r.w > 0 && r.h > 0)) continue;
+    if (open.has(el)) {
+      mask.appendChild(shape({ fill: "none", stroke: "black", "stroke-width": 5 * unit }));
+      continue;
+    }
+    mask.appendChild(shape({ fill: "black" }));
   }
   // The bboxes' label badges show over the veil, as in the trace.
   const imgRect = img.getBoundingClientRect();
@@ -4432,8 +4489,20 @@ function liveOpenElements() {
   const lastElement = (node) => [...node.children].reverse().find((el) => localName(el) !== "page_break") ?? null;
   const els = new Set();
   let el = state?.docRoot ? lastElement(state.docRoot) : null;
-  for (let depth = 1; el && depth < open; depth += 1, el = lastElement(el)) els.add(el);
+  for (let depth = 1; el && depth <= open; depth += 1, el = lastElement(el)) els.add(el);
   return els;
+}
+
+/**
+ * Whether an element still being written may not have all its location yet: fewer than eight <location>s, and nothing
+ * written after them. Four of eight would read as an upright box, to be turned into a quadrilateral a moment later.
+ */
+function liveLocationUnfinished(el) {
+  const nodes = [...el.childNodes];
+  const last = nodes.findLastIndex((n) => n.nodeType === Node.ELEMENT_NODE && localName(n) === "location");
+  if (last < 0) return false;
+  const count = nodes.filter((n) => n.nodeType === Node.ELEMENT_NODE && localName(n) === "location").length;
+  return count < 8 && nodes.slice(last + 1).every(isWhitespaceOnlyText);
 }
 
 /** The element being written: the innermost one still open at the end of what is written, else the last one. */
@@ -4501,10 +4570,16 @@ function syncTokenLayer(img) {
     if (!(r.w > 0 && r.h > 0)) continue;
     const quad = boxPixelQuad(b, img);
     if (quad) r.area = polygonArea(quad);
-    items.push({ box: b, el, ...r, quad, start: span.start, end: span.end, count: span.end - span.start });
+    items.push({ box: b, el, ...r, quad, spanStart: span.start, start: span.start, end: span.end, count: span.end - span.start });
   }
-  const nested = nestedSpans(items);
-  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
+  // A box with boxes in its head (a table's caption) is uncovered once they are written; see boxNesting.
+  const nesting = boxNesting(items.map((it) => it.el));
+  const itemOf = new Map(items.map((it) => [it.el, it]));
+  for (const it of items) {
+    const n = nesting.get(it.el);
+    it.container = n.container;
+    for (const o of n.head) it.start = Math.max(it.start, itemOf.get(o).end);
+  }
   // Heat goes on leaf boxes only: a container's tokens are mostly its children's.
   for (const it of items) {
     it.leaf = !items.some((o) => o !== it && o.area < it.area * 0.95
@@ -4531,11 +4606,18 @@ function syncTokenLayer(img) {
   const unit = W / (img.getBoundingClientRect().width || W); // image pixels per screen pixel
   const fontSize = 10 * unit;
   for (const it of [...items].sort((a, b) => b.area - a.area)) {
-    // A quadrilateral is wiped from its top edge along its sides, as its content runs; an upright box from the top.
+    // A box is uncovered from the top as it is written: a quadrilateral along its sides; a container whole, once its
+    // boxes are all written, as the page is at its end: only one front moves at a time.
     it.hole = it.quad
       ? svgEl("polygon", { points: wipePolygonPoints(it.quad, 0), fill: "black" })
       : svgEl("rect", { x: it.x, y: it.y, width: it.w, height: 0, fill: "black" });
     mask.appendChild(it.hole);
+    // Each shows its outline through the veil while it is written (see updateTokenLayer).
+    const rim = { fill: "none", stroke: "black", "stroke-width": 5 * unit, display: "none" };
+    it.rim = it.quad
+      ? svgEl("polygon", { ...rim, points: wipePolygonPoints(it.quad, 1) })
+      : svgEl("rect", { ...rim, x: it.x, y: it.y, width: it.w, height: it.h });
+    mask.appendChild(it.rim);
     if (!it.leaf) continue;
     const t = hi > lo ? (Math.log(it.density) - lo) / (hi - lo) : 0.5;
     it.heat = it.quad
@@ -4588,7 +4670,7 @@ function syncTokenLayer(img) {
   updateTokenReplay();
 }
 
-/** Uncovers each page box top-down as its own content is written (see ownRevealSegments). */
+/** Uncovers each page box top-down as it is written (see revealProgress). */
 function updateTokenLayer(range) {
   const layer = tokenLayer;
   if (!layer?.svg.isConnected || !range) return;
@@ -4596,8 +4678,11 @@ function updateTokenLayer(range) {
   const shown = isReplayShown(range) && tokenLens.effects && TOKEN_TRACE_REVEAL;
   const c = shown ? tokenLens.cursor : range.end;
   layer.svg.classList.toggle("is-replaying", shown);
+  // While a document streams in, an element still open is not written to its end yet, though its tokens so far end there.
+  const open = tokenLens.live ? liveOpenElements() : null;
   for (const it of layer.items) {
-    const progress = revealProgress(it.segs, it.end, c);
+    const writing = !!open?.has(it.el);
+    const progress = writing ? 0 : it.container ? Number(c >= it.end) : revealProgress(it.start, it.end, c);
     if (it.quad) {
       const points = wipePolygonPoints(it.quad, progress);
       it.hole.setAttribute("points", points);
@@ -4608,6 +4693,7 @@ function updateTokenLayer(range) {
       it.heat?.setAttribute("height", h);
     }
     it.badge?.classList.toggle("is-shown", progress >= 1);
+    it.rim?.setAttribute("display", shown && (writing || (c > it.spanStart && c < it.end)) ? "inline" : "none");
   }
   for (const { hole, h, start } of layer.badgeHoles ?? []) hole.setAttribute("height", String(c > start ? h : 0));
 }
@@ -4638,10 +4724,7 @@ function pagedTraceItems(canvas) {
     const el = state.idToElement?.get(slot.getAttribute("data-element-id"));
     const span = el && elementTokenSpan(data, el);
     if (!span) continue;
-    // The head is written first: what shows on the page starts after it.
-    const nodes = [...el.childNodes];
-    const head = nodes.slice(0, skipElementHeadNodes(nodes, 0)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
-    const start = Math.max(span.start, ...head.map((n) => data.elementTokens.get(n)?.end ?? 0));
+    const start = span.start;
     const end = Math.max(start + 1, span.closeStart ?? span.end);
     const texts = [];
     let total = 0;
@@ -4652,10 +4735,8 @@ function pagedTraceItems(canvas) {
       texts.push(node);
       total += node.length;
     }
-    items.push({ slot, el, spanStart: span.start, spanEnd: span.end, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
+    items.push({ slot, el, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
   }
-  const nested = nestedSpans(items);
-  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
   pagedTraceRender = { canvas, items };
   return items;
 }
@@ -4695,7 +4776,7 @@ function syncPagedTraceRender(range) {
   canvas.classList.add("token-rendering");
   const ranges = [];
   for (const item of pagedTraceItems(canvas)) {
-    const progress = revealProgress(item.segs, item.end, tokenLens.cursor);
+    const progress = revealProgress(item.start, item.end, tokenLens.cursor);
     if (progress !== item.shown) {
       item.slot.classList.toggle("token-unwritten", progress <= 0);
       item.slot.style.clipPath = item.wipe && progress > 0 && progress < 1 ? `inset(0 0 ${(1 - progress) * 100}% 0)` : "";
@@ -9992,7 +10073,7 @@ function buildReadingStream(pageNum) {
     mirrorPanes();
     return;
   }
-  const joins = computeCrossPageJoins();
+  const joins = computeFlowJoins();
   fillPageStream(pane, pageNum, (ctx, n) => {
     const view = buildRenderedView(ctx.segment, ctx.elementIds, { joins, pageNum: n });
     continueEquationNumbering(view, ctx.segment);
@@ -10002,19 +10083,20 @@ function buildReadingStream(pageNum) {
 }
 
 /**
- * The continuous Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever
- * comes in between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown
- * where the thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there)
- * join, and only those of the first one's kind (text or list), up to the first of another kind.
+ * The Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever comes in
+ * between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown where the
+ * thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there) join, and
+ * only those of the first one's kind (text or list), up to the first of another kind. The continuous preview joins
+ * them across pages; one showing a single page (`pageNum`, its element ids `pageElementIds`), on that page only.
  * @returns {{ into: Map<Element, { page: number, elements: Element[], elementIds: Map<Element, string> }[]>, skip: Set<Element> }}
  */
-function computeCrossPageJoins() {
+function computeFlowJoins(pageNum = 0, pageElementIds = null) {
   const into = new Map();
   const skip = new Set();
   if (!state) return { into, skip };
   const topLevel = (el) => el.parentElement === state.docRoot;
   for (const [, members] of buildThreadsById(state.docRoot)) {
-    const blocks = members.filter(isFlowBlock);
+    const blocks = members.filter((el) => isFlowBlock(el) && (!pageNum || state.elementPageByEl.get(el) === pageNum));
     if (blocks.length < 2) continue;
     const [head, ...rest] = blocks;
     const tag = localName(head);
@@ -10032,7 +10114,9 @@ function computeCrossPageJoins() {
       skip.add(el);
     }
     if (!byPage.size) continue;
-    into.set(head, [...byPage].map(([page, elements]) => ({ page, elements, elementIds: pageContextFor(page).elementIds })));
+    into.set(head, [...byPage].map(([page, elements]) => ({
+      page, elements, elementIds: pageNum ? pageElementIds : pageContextFor(page).elementIds,
+    })));
   }
   return { into, skip };
 }
@@ -10872,7 +10956,7 @@ function renderReadingPane(segment, elementIds, boxes, defaultResolution) {
     observePagedPaneResize();
   } else {
     els.renderedPane.classList.remove("reading-mode-paged");
-    const view = buildRenderedView(segment, elementIds);
+    const view = buildRenderedView(segment, elementIds, { joins: computeFlowJoins(state.currentPage, elementIds) });
     continueEquationNumbering(view, segment);
     applyRtlBlocks(view);
     els.renderedPane.appendChild(view);
@@ -11535,9 +11619,10 @@ function resolveRenderedClickTarget(eventTarget) {
 function collectBoundingBoxes(segment, defaultResolution, elementIds) {
   /** @type {{ kind: string, tag: string, elementId: string, layer: string, x0: number, y0: number, x1: number, y1: number, resW: number, resH: number }[]} */
   const boxes = [];
+  const open = isStreamingEntry(fileCatalog[activeFileIndex]) ? liveOpenElements() : null;
   walkElements(segment, (el) => {
     const locs = headLocations(el);
-    if (!isLocationBlock(locs)) return;
+    if (!isLocationBlock(locs) || (open?.has(el) && liveLocationUnfinished(el))) return;
     const elementId = elementIds.get(el);
     if (!elementId) return;
     pushBoundingBox(
@@ -14091,7 +14176,7 @@ function renderFragmentPart(el, elementIds, { trimLeading = false, continuedPage
 
 /**
  * Renders a thread's fragments as one block. `continuations` are fragments on the following pages that the continuous
- * Flowing Preview joins on (see computeCrossPageJoins); each keeps its own page's element ids, and marks what it adds
+ * Flowing Preview joins on (see computeFlowJoins); each keeps its own page's element ids, and marks what it adds
  * with the page it comes from.
  * @param {{ page: number, elements: Element[], elementIds: Map<Element, string> }[]} continuations
  */
@@ -14228,6 +14313,17 @@ function unitSquareToQuad([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
     k = (dx1 * dy3 - dx3 * dy1) / det;
   }
   return { a: x1 - x0 + g * x1, b: x3 - x0 + k * x3, d: y1 - y0 + g * y1, e: y3 - y0 + k * y3, g, k, x0, y0 };
+}
+
+/** The inverse of unitSquareToQuad: a function taking a point of the quadrilateral to its (u, v) in the unit square. */
+function quadToUnitSquare(quad) {
+  const { a, b, d, e, g, k, x0, y0 } = unitSquareToQuad(quad);
+  // The adjugate of [[a, b, x0], [d, e, y0], [g, k, 1]]: the inverse, up to a factor the division cancels.
+  const m = [e - y0 * k, x0 * k - b, b * y0 - x0 * e, y0 * g - d, a - x0 * g, x0 * d - a * y0, d * k - e * g, b * g - a * k, a * e - b * d];
+  return (x, y) => {
+    const w = m[6] * x + m[7] * y + m[8];
+    return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+  };
 }
 
 /** The CSS matrix3d() that takes the box (0, 0)–(w, h) onto the quadrilateral: its corners clockwise from (0, 0). */
@@ -14782,7 +14878,7 @@ function appendRenderedBody(parent, el, elementIds, ctx) {
   }
 }
 
-/** The joins of the Flowing Preview being built (see computeCrossPageJoins), for the blocks of its surfaces. */
+/** The joins of the Flowing Preview being built (see computeFlowJoins), for the blocks of its surfaces. */
 let flowJoins = null;
 
 function appendRenderedBodyBlocks(parent, el, elementIds) {
@@ -16663,7 +16759,37 @@ function resolveArchiveUri(uri) {
   // Reject any other scheme (http, https, blob, javascript, …) and protocol-relative URLs.
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return null;
 
-  return state?.assetUrls?.get(normalizeArchivePath(trimmed)) ?? null;
+  const assets = state?.assetUrls;
+  if (!assets) return null;
+  const part = archivePartOfReference(trimmed);
+  // An invalid reference is tolerated: as written, it may still name a part (e.g. a space left unencoded).
+  return (part && assets.get(part)) ?? assets.get(normalizeArchivePath(trimmed)) ?? null;
+}
+
+/**
+ * The archive part a relative IRI reference names (DocLang 0.12): resolved from the archive root, without its query
+ * and fragment, its dot segments removed and its percent-encoding decoded (`my%20chart.png` → `my chart.png`).
+ * Null for one that would leave the archive, or that cannot be decoded.
+ */
+function archivePartOfReference(ref) {
+  const path = normalizeArchivePath(ref.replace(/[?#].*$/s, "")).replace(/^\/+/, "");
+  const segments = [];
+  for (const seg of path.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      if (!segments.length) return null;
+      segments.pop();
+      continue;
+    }
+    try {
+      segments.push(decodeURIComponent(seg));
+    } catch {
+      return null;
+    }
+  }
+  // A decoded segment that is itself a path (an encoded `/` or `..`) names no part.
+  if (segments.some((seg) => seg.includes("/") || seg === "..")) return null;
+  return segments.length ? segments.join("/") : null;
 }
 
 function revokeDocumentState(docState) {
