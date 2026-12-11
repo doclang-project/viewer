@@ -158,7 +158,7 @@ const HEAD_TAGS = new Set([
 ]);
 const SEMANTIC_TAGS = new Set([
   "text", "heading", "footnote", "page_header", "page_footer", "field_region", "list", "table", "index",
-  "formula", "code", "picture", "marker", "group", "field_heading", "field_item", "key", "value", "hint",
+  "formula", "code", "picture", "marker", "group", "surface", "field_heading", "field_item", "key", "value", "hint",
   "caption", "page_break", "track",
 ]);
 const CELL_TOKENS = new Set(["fcel", "ecel", "ched", "rhed", "corn", "srow", "lcel", "ucel", "xcel", "nl"]);
@@ -169,7 +169,7 @@ const TABLE_CONTENT_CONTAINER_TAGS = new Set(["table", "tabular"]);
 const INDEX_CONTENT_CONTAINER_TAGS = new Set(["index"]);
 const RENDER_BLOCK_TAGS = new Set([
   "text", "heading", "field_heading", "footnote", "page_header", "page_footer", "list", "code", "formula", "picture", "group",
-  "field_region", "field_item",
+  "surface", "field_region", "field_item",
   "table", "index", "tabular",
   "track",
 ]);
@@ -585,7 +585,7 @@ let showLayoutBackground = true;
 /** Element types (tag names) offered in the Overlays → Types filter, in panel order. */
 const OVERLAY_TYPE_FILTERS = [
   "text", "heading", "caption", "footnote", "page_header", "page_footer", "list", "table", "index",
-  "formula", "code", "picture", "marker", "group", "field_region", "field_heading", "field_item",
+  "formula", "code", "picture", "marker", "group", "surface", "field_region", "field_heading", "field_item",
   "key", "value", "hint",
 ];
 /** Types whose nested contents get their own toggle in the Types panel. */
@@ -4005,6 +4005,33 @@ function elementTokenSpan(data, el) {
   return { start: own.start, end: stop ?? own.end };
 }
 
+/**
+ * The token ranges that reveal an element as they are written: its own content, after its head and without what the
+ * elements nested in it that reveal on their own hold (`nested`: their spans), such as a caption or the blocks on a
+ * surface. Its reveal pauses while they are written and goes on with its own content after them.
+ */
+function ownRevealSegments(data, el, start, end, nested) {
+  const nodes = [...el.childNodes];
+  const head = nodes.slice(0, skipElementHeadNodes(nodes, 0)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
+  let segs = [[Math.max(start, ...head.map((n) => data.elementTokens.get(n)?.end ?? 0)), end]];
+  for (const [a, b] of nested) {
+    segs = segs.flatMap(([s, e]) => (b <= s || a >= e ? [[s, e]] : [[s, Math.max(s, a)], [Math.min(e, b), e]].filter(([x, y]) => y > x)));
+  }
+  return segs;
+}
+
+/** How much of an element is revealed once `c` tokens are written: of its own content; one with none, whole at `end`. */
+function revealProgress(segs, end, c) {
+  const total = segs.reduce((t, [a, b]) => t + b - a, 0);
+  if (!total) return c >= end ? 1 : 0;
+  return segs.reduce((t, [a, b]) => t + Math.min(b - a, Math.max(0, c - a)), 0) / total;
+}
+
+/** For each item ({el, start, end}, or its whole span apart: spanStart, spanEnd), the spans of the items nested in it. */
+function nestedSpans(items) {
+  return new Map(items.map((it) => [it, items.filter((o) => o !== it && it.el.contains(o.el)).map((o) => [o.spanStart ?? o.start, o.spanEnd ?? o.end])]));
+}
+
 /* ---- DocLang pane: tokens in place ------------------------------------ *
  * While the token lens is on, every line of the source view shows its
  * tokens as coloured spans. Each line is tokenized on its own (DocLang tags
@@ -4368,9 +4395,17 @@ function syncLiveVeil(img) {
   const svg = svgEl("svg", { class: "token-layer live-veil is-replaying", viewBox: `0 0 ${W} ${H}` });
   const mask = svgEl("mask", { id: "live-veil-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: W, height: H });
   mask.appendChild(svgEl("rect", { x: 0, y: 0, width: W, height: H, fill: "white" }));
+  // As in the trace, an element is not uncovered alongside the elements nested in it: one still open that holds an
+  // element with a box of its own stays veiled until it is closed.
+  const boxed = (state.pageViewOverlay?.boxes ?? []).map((b) => state.idToElement?.get(b.elementId)).filter(Boolean);
+  const open = liveOpenElements();
+  const paused = new Set([...open].filter((el) => boxed.some((o) => o !== el && el.contains(o))));
   for (const b of state.pageViewOverlay?.boxes ?? []) {
+    if (paused.has(state.idToElement?.get(b.elementId))) continue;
+    const q = boxPixelQuad(b, img);
     const r = boxPixelRect(b, img);
-    if (r.w > 0 && r.h > 0) mask.appendChild(svgEl("rect", { x: r.x, y: r.y, width: r.w, height: r.h, fill: "black" }));
+    if (q) mask.appendChild(svgEl("polygon", { points: wipePolygonPoints(q, 1), fill: "black" }));
+    else if (r.w > 0 && r.h > 0) mask.appendChild(svgEl("rect", { x: r.x, y: r.y, width: r.w, height: r.h, fill: "black" }));
   }
   // The bboxes' label badges show over the veil, as in the trace.
   const imgRect = img.getBoundingClientRect();
@@ -4389,6 +4424,16 @@ function syncLiveVeil(img) {
   defs.appendChild(mask);
   svg.append(defs, svgEl("rect", { class: "token-veil", x: 0, y: 0, width: W, height: H, mask: "url(#live-veil-mask)" }));
   img.parentElement.appendChild(svg); // above the bbox overlay; clicks pass through
+}
+
+/** The elements still open at the end of what is written, outermost first (the document's own root left out). */
+function liveOpenElements() {
+  const open = liveSource(fileCatalog[activeFileIndex])?.open ?? 0;
+  const lastElement = (node) => [...node.children].reverse().find((el) => localName(el) !== "page_break") ?? null;
+  const els = new Set();
+  let el = state?.docRoot ? lastElement(state.docRoot) : null;
+  for (let depth = 1; el && depth < open; depth += 1, el = lastElement(el)) els.add(el);
+  return els;
 }
 
 /** The element being written: the innermost one still open at the end of what is written, else the last one. */
@@ -4454,8 +4499,12 @@ function syncTokenLayer(img) {
     if (!span || span.end <= span.start) continue;
     const r = boxPixelRect(b, img);
     if (!(r.w > 0 && r.h > 0)) continue;
-    items.push({ box: b, el, ...r, start: span.start, end: span.end, count: span.end - span.start });
+    const quad = boxPixelQuad(b, img);
+    if (quad) r.area = polygonArea(quad);
+    items.push({ box: b, el, ...r, quad, start: span.start, end: span.end, count: span.end - span.start });
   }
+  const nested = nestedSpans(items);
+  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
   // Heat goes on leaf boxes only: a container's tokens are mostly its children's.
   for (const it of items) {
     it.leaf = !items.some((o) => o !== it && o.area < it.area * 0.95
@@ -4482,18 +4531,25 @@ function syncTokenLayer(img) {
   const unit = W / (img.getBoundingClientRect().width || W); // image pixels per screen pixel
   const fontSize = 10 * unit;
   for (const it of [...items].sort((a, b) => b.area - a.area)) {
-    it.hole = svgEl("rect", { x: it.x, y: it.y, width: it.w, height: 0, fill: "black" });
+    // A quadrilateral is wiped from its top edge along its sides, as its content runs; an upright box from the top.
+    it.hole = it.quad
+      ? svgEl("polygon", { points: wipePolygonPoints(it.quad, 0), fill: "black" })
+      : svgEl("rect", { x: it.x, y: it.y, width: it.w, height: 0, fill: "black" });
     mask.appendChild(it.hole);
     if (!it.leaf) continue;
     const t = hi > lo ? (Math.log(it.density) - lo) / (hi - lo) : 0.5;
-    it.heat = svgEl("rect", { class: "token-heat-cell", x: it.x, y: it.y, width: it.w, height: 0 });
+    it.heat = it.quad
+      ? svgEl("polygon", { class: "token-heat-cell", points: wipePolygonPoints(it.quad, 0) })
+      : svgEl("rect", { class: "token-heat-cell", x: it.x, y: it.y, width: it.w, height: 0 });
     it.heat.style.fillOpacity = String(0.08 + 0.5 * t);
     heatGroup.appendChild(it.heat);
     if (it.w / unit >= TOKEN_BADGE_MIN_SCREEN_PX.w && it.h / unit >= TOKEN_BADGE_MIN_SCREEN_PX.h) {
+      // By the top-right corner: a quadrilateral's own (its second corner), else the box's.
+      const [bx, by] = it.quad ? it.quad[1] : [it.x + it.w, it.y];
       it.badge = svgEl("text", {
         class: "token-badge",
-        x: it.x + it.w - 3 * unit,
-        y: it.y + 2 * unit,
+        x: bx - 3 * unit,
+        y: by + 2 * unit,
         "font-size": fontSize,
         "stroke-width": 3 * unit,
       });
@@ -4532,7 +4588,7 @@ function syncTokenLayer(img) {
   updateTokenReplay();
 }
 
-/** Uncovers each page box top-down as its tokens are written. */
+/** Uncovers each page box top-down as its own content is written (see ownRevealSegments). */
 function updateTokenLayer(range) {
   const layer = tokenLayer;
   if (!layer?.svg.isConnected || !range) return;
@@ -4541,10 +4597,16 @@ function updateTokenLayer(range) {
   const c = shown ? tokenLens.cursor : range.end;
   layer.svg.classList.toggle("is-replaying", shown);
   for (const it of layer.items) {
-    const progress = Math.min(1, Math.max(0, (c - it.start) / it.count));
-    const h = String(it.h * progress);
-    it.hole.setAttribute("height", h);
-    it.heat?.setAttribute("height", h);
+    const progress = revealProgress(it.segs, it.end, c);
+    if (it.quad) {
+      const points = wipePolygonPoints(it.quad, progress);
+      it.hole.setAttribute("points", points);
+      it.heat?.setAttribute("points", points);
+    } else {
+      const h = String(it.h * progress);
+      it.hole.setAttribute("height", h);
+      it.heat?.setAttribute("height", h);
+    }
     it.badge?.classList.toggle("is-shown", progress >= 1);
   }
   for (const { hole, h, start } of layer.badgeHoles ?? []) hole.setAttribute("height", String(c > start ? h : 0));
@@ -4590,8 +4652,10 @@ function pagedTraceItems(canvas) {
       texts.push(node);
       total += node.length;
     }
-    items.push({ slot, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
+    items.push({ slot, el, spanStart: span.start, spanEnd: span.end, start, end, texts, total, wipe: !total || !!slot.querySelector("img"), shown: null });
   }
+  const nested = nestedSpans(items);
+  for (const it of items) it.segs = ownRevealSegments(data, it.el, it.start, it.end, nested.get(it));
   pagedTraceRender = { canvas, items };
   return items;
 }
@@ -4631,7 +4695,7 @@ function syncPagedTraceRender(range) {
   canvas.classList.add("token-rendering");
   const ranges = [];
   for (const item of pagedTraceItems(canvas)) {
-    const progress = Math.min(1, Math.max(0, (tokenLens.cursor - item.start) / (item.end - item.start)));
+    const progress = revealProgress(item.segs, item.end, tokenLens.cursor);
     if (progress !== item.shown) {
       item.slot.classList.toggle("token-unwritten", progress <= 0);
       item.slot.style.clipPath = item.wipe && progress > 0 && progress < 1 ? `inset(0 0 ${(1 - progress) * 100}% 0)` : "";
@@ -6030,9 +6094,9 @@ async function revertActiveFile() {
 const TEXT_BLOCK_TYPES = [
   "text", "heading", "footnote", "page_header", "page_footer", "field_region", "field_item", "field_heading", "key", "value", "marker",
 ];
-/** The schema's top_level_cat: the only elements a <group> may hold. */
+/** The schema's top_level_cat: the only elements a <group> or <surface> may hold. */
 const TOP_LEVEL_TYPES = new Set([
-  "text", "heading", "code", "formula", "page_header", "page_footer", "footnote", "list", "group", "field_region",
+  "text", "heading", "code", "formula", "page_header", "page_footer", "footnote", "list", "group", "surface", "field_region",
   "field_heading", "field_item", "key", "value", "picture", "table", "index", "track",
 ]);
 const CONVERTIBLE_TYPES = [...TEXT_BLOCK_TYPES, "group", "list"];
@@ -6041,7 +6105,7 @@ const CONTENT_WRAPPER_TYPES = new Set(["text", "heading", "field_heading", "foot
 /** Types that carry text of their own. Containers such as group and list only hold other elements. */
 const TEXT_EDITABLE_TYPES = new Set([...TEXT_BLOCK_TYPES, "code", "formula"]);
 /** Types that may hold nested block elements (the schema's top_level_cat group). */
-const CHILD_CONTAINER_TYPES = new Set(["group", ...TEXT_BLOCK_TYPES]);
+const CHILD_CONTAINER_TYPES = new Set(["group", "surface", ...TEXT_BLOCK_TYPES]);
 /** Blocks with a bbox of their own that can be added to, drawn or deleted. */
 const BBOX_BLOCK_TYPES = new Set([...RENDER_BLOCK_TAGS, "key", "value", "marker"]);
 /** Type-specific attributes, as enumerated by the schema. */
@@ -9938,39 +10002,49 @@ function buildReadingStream(pageNum) {
 }
 
 /**
- * The continuous Flowing Preview joins each thread's fragments on later pages onto its first fragment, wherever they
- * are and whatever comes in between, as fragments on one page are: one paragraph (or list), shown where the thread
- * starts. Only fragments of the first one's kind (text or list) join, up to the first page with another kind.
+ * The continuous Flowing Preview joins each thread's fragments onto its first fragment, wherever they are and whatever
+ * comes in between (on later pages, on other surfaces), as fragments on one page are: one paragraph (or list), shown
+ * where the thread starts. Only fragments that are blocks of their own (at the top of a page or of a surface there)
+ * join, and only those of the first one's kind (text or list), up to the first of another kind.
  * @returns {{ into: Map<Element, { page: number, elements: Element[], elementIds: Map<Element, string> }[]>, skip: Set<Element> }}
  */
 function computeCrossPageJoins() {
   const into = new Map();
   const skip = new Set();
   if (!state) return { into, skip };
+  const topLevel = (el) => el.parentElement === state.docRoot;
   for (const [, members] of buildThreadsById(state.docRoot)) {
-    // The fragments the Preview shows as blocks of their own (those at the top of a page), page by page.
-    /** @type {Map<number, Element[]>} */
-    const byPage = new Map();
-    for (const el of members) {
-      const page = el.parentElement === state.docRoot ? state.elementPageByEl.get(el) : null;
-      if (!page) continue;
-      if (!byPage.has(page)) byPage.set(page, []);
-      byPage.get(page).push(el);
-    }
-    const pages = [...byPage.keys()].sort((a, b) => a - b);
-    if (pages.length < 2) continue;
-    const head = byPage.get(pages[0])[0];
+    const blocks = members.filter(isFlowBlock);
+    if (blocks.length < 2) continue;
+    const [head, ...rest] = blocks;
     const tag = localName(head);
     if (tag !== "text" && tag !== "list") continue;
-    for (const page of pages.slice(1)) {
-      const elements = byPage.get(page);
-      if (elements.some((el) => localName(el) !== tag)) break;
-      if (!into.has(head)) into.set(head, []);
-      into.get(head).push({ page, elements, elementIds: pageContextFor(page).elementIds });
-      for (const el of elements) skip.add(el);
+    const headPage = state.elementPageByEl.get(head);
+    /** @type {Map<number, Element[]>} */
+    const byPage = new Map();
+    for (const el of rest) {
+      const page = state.elementPageByEl.get(el);
+      // Next to the head at the top of its page: joined there already (collectIntraPageThreads).
+      if (page === headPage && topLevel(head) && topLevel(el)) continue;
+      if (localName(el) !== tag) break;
+      if (!byPage.has(page)) byPage.set(page, []);
+      byPage.get(page).push(el);
+      skip.add(el);
     }
+    if (!byPage.size) continue;
+    into.set(head, [...byPage].map(([page, elements]) => ({ page, elements, elementIds: pageContextFor(page).elementIds })));
   }
   return { into, skip };
+}
+
+/** Whether the Flowing Preview shows an element as a block of its own: at the top of a page, or of a surface there. */
+function isFlowBlock(el) {
+  let parent = el.parentElement;
+  while (parent && parent !== state.docRoot) {
+    if (localName(parent) !== "surface") return false;
+    parent = parent.parentElement;
+  }
+  return Boolean(parent);
 }
 
 function markLivePageBlocks(pageNum) {
@@ -11168,6 +11242,12 @@ function appendOverlayBadge(svg, anchorX, anchorY, text, { extraClass, elementId
   const fontSize = overlayUserLength(OVERLAY_BADGE_FONT_SIZE);
   const { width, height } = overlayBadgeLayout(svg, text, fontSize);
   const radius = overlayUserLength(OVERLAY_BADGE_RADIUS_SCREEN_PX);
+  // Whole within the overlay (the page, and its margin if any), not cut off at its edge.
+  const vb = svg.viewBox?.baseVal;
+  if (vb?.width > width && vb?.height > height) {
+    anchorX = Math.min(Math.max(anchorX, vb.x + width / 2), vb.x + vb.width - width / 2);
+    anchorY = Math.min(Math.max(anchorY, vb.y + height / 2), vb.y + vb.height - height / 2);
+  }
 
   const badge = document.createElementNS("http://www.w3.org/2000/svg", "g");
   badge.setAttribute("class", `overlay-badge ${extraClass}`);
@@ -11207,7 +11287,10 @@ function syncOverlayBadges(img) {
 
   const badges = document.createDocumentFragment(); // added all at once, so that no badge forces a layout for the next
   for (const b of boxes) {
-    const { x, y } = boxPixelRect(b, img);
+    // At a quadrilateral's first corner, where its content starts (and its tick is): its upright bounds' top-left can be
+    // far from it when it is turned.
+    const corner = boxPixelQuad(b, img)?.[0];
+    const { x, y } = corner ? { x: corner[0], y: corner[1] } : boxPixelRect(b, img);
     appendOverlayBadge(svg, x, y, b.tag, {
       extraClass: `element-badge ${kindClassForTag(b.kind)}`,
       elementId: b.elementId,
@@ -11380,12 +11463,13 @@ function resolveSelectionElement(xmlEl) {
   const trackHost = findTrackSelectionHost(xmlEl);
   if (trackHost) return trackHost;
   if (isSemanticElement(xmlEl) || isVirtualTextHost(xmlEl)) return xmlEl;
-
+  // The closest semantic element, unless a list or table comes first: what is in one (its head, a row's end, an item's
+  // or cell's text…) is its own or its item's or cell's, never what holds the list or table (a group, a surface…).
   let node = xmlEl.parentElement;
   while (node) {
     const tag = localName(node);
-    if (tag === "doclang") break;
-    if (isSemanticElement(node) && !isListOrOtslContainer(node)) return node;
+    if (tag === "doclang" || isListOrOtslContainer(node)) break;
+    if (isSemanticElement(node)) return node;
     node = node.parentElement;
   }
 
@@ -11994,6 +12078,25 @@ function boxPixelQuad(b, img) {
   return b.quad?.map(([x, y]) => [(x / b.resW) * img.naturalWidth, (y / b.resH) * img.naturalHeight]) ?? null;
 }
 
+/**
+ * What is written of a quadrilateral (clockwise from its content's top-left) when `t` of it is: its top edge, and its
+ * sides as far as `t` down them, as SVG polygon points.
+ */
+function wipePolygonPoints([p0, p1, p2, p3], t) {
+  const along = (a, b) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  return [p0, p1, along(p1, p2), along(p0, p3)].map(([x, y]) => `${x},${y}`).join(" ");
+}
+
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i += 1) {
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[(i + 1) % pts.length];
+    a += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(a) / 2;
+}
+
 function pointInPolygon(x, y, pts) {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -12195,7 +12298,7 @@ function elementKindKey(kind) {
   if (kind === "tabular") return "table";
   const known = new Set([
     "text", "heading", "list", "ldiv", "table", "index", "formula", "code", "picture",
-    "group", "footnote", "page_header", "page_footer", "caption", "track",
+    "group", "surface", "footnote", "page_header", "page_footer", "caption", "track",
   ]);
   return known.has(kind) ? kind : "default";
 }
@@ -14054,18 +14157,24 @@ function buildRenderedView(segment, elementIds, { joins = null, pageNum = 0 } = 
 
   const root = document.createElement("article");
   root.className = "rendered-doc";
-  for (const el of segment) {
-    if (el.nodeType !== Node.ELEMENT_NODE) continue;
-    if (localName(el) === "page_break") continue;
-    if (skipElements.has(el)) continue;
-    if (joins?.skip.has(el)) continue; // joined onto a fragment on an earlier page
+  // Surfaces render their blocks deeper down (appendRenderedBodyBlocks): those join as well.
+  flowJoins = joins;
+  try {
+    for (const el of segment) {
+      if (el.nodeType !== Node.ELEMENT_NODE) continue;
+      if (localName(el) === "page_break") continue;
+      if (skipElements.has(el)) continue;
+      if (joins?.skip.has(el)) continue; // joined onto an earlier fragment
 
-    const mergeGroup = mergeGroups.get(el);
-    const continuations = joins?.into.get(el);
-    const rendered = mergeGroup || continuations
-      ? renderMergedIntraPageFragments(mergeGroup ?? [el], elementIds, continuations)
-      : renderBlockElement(el, elementIds, { inline: false });
-    if (rendered) root.appendChild(rendered);
+      const mergeGroup = mergeGroups.get(el);
+      const continuations = joins?.into.get(el);
+      const rendered = mergeGroup || continuations
+        ? renderMergedIntraPageFragments(mergeGroup ?? [el], elementIds, continuations)
+        : renderBlockElement(el, elementIds, { inline: false });
+      if (rendered) root.appendChild(rendered);
+    }
+  } finally {
+    flowJoins = null;
   }
   root.addEventListener("click", (e) => {
     activatePageBlockOf(e.target, els.renderedPane);
@@ -14302,6 +14411,19 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
     // A <group> usually has no bbox of its own (only its members do), so the generic path
     // below would drop it along with everything inside. Place each member in its own slot.
     if (localName(el) === "group" && !boxById.has(elementIds.get(el))) {
+      for (const child of childElements(el)) placeElement(child);
+      return;
+    }
+
+    // A <surface> (e.g. a photographed sheet) is where its contents are, each at its own place on the page: they get
+    // their slots, and its own location an empty one beneath them.
+    if (localName(el) === "surface") {
+      const surfaceId = elementIds.get(el);
+      const surfaceBox = boxById.get(surfaceId);
+      if (surfaceBox) {
+        makeSlot(surfaceId, surfaceBox, document.createElement("div"));
+        canvas.insertBefore(canvas.lastChild, canvas.firstChild);
+      }
       for (const child of childElements(el)) placeElement(child);
       return;
     }
@@ -14570,6 +14692,12 @@ function renderBlockElement(el, elementIds, ctx) {
       return renderPicture(el, elementIds, ctx);
     case "track":
       return renderTrack(el, elementIds, ctx);
+    case "surface": {
+      const div = document.createElement("div");
+      div.className = "rendered-surface";
+      appendRenderedBodyBlocks(div, el, elementIds);
+      return wrapRendered(el, div, elementId);
+    }
     case "group": {
       const figure = document.createElement("figure");
       figure.className = "rendered-group";
@@ -14654,12 +14782,22 @@ function appendRenderedBody(parent, el, elementIds, ctx) {
   }
 }
 
+/** The joins of the Flowing Preview being built (see computeCrossPageJoins), for the blocks of its surfaces. */
+let flowJoins = null;
+
 function appendRenderedBodyBlocks(parent, el, elementIds) {
   const nodes = [...el.childNodes];
   let i = skipElementHeadNodes(nodes, 0);
   while (i < nodes.length) {
     const node = nodes[i];
-    if (node.nodeType === Node.ELEMENT_NODE && RENDER_BLOCK_TAGS.has(localName(node))) {
+    if (flowJoins?.skip.has(node)) {
+      i += 1;
+      continue;
+    }
+    const continuations = flowJoins?.into.get(node);
+    if (continuations) {
+      parent.appendChild(renderMergedIntraPageFragments([node], elementIds, continuations));
+    } else if (node.nodeType === Node.ELEMENT_NODE && RENDER_BLOCK_TAGS.has(localName(node))) {
       const rendered = renderBlockElement(node, elementIds, { inline: false });
       if (rendered) parent.appendChild(rendered);
     } else {

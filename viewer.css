@@ -32,6 +32,7 @@
   --kind-picture: #db2777;
   --kind-track: #c026d3;
   --kind-group: #4f46e5;
+  --kind-surface: #1e3a8a;
   --kind-footnote: #a16207;
   --kind-page_header: #71717a;
   --kind-page_footer: #71717a;
@@ -106,6 +107,7 @@
   --kind-picture: #f472b6;
   --kind-track: #e879f9;
   --kind-group: #818cf8;
+  --kind-surface: #1e40af;
   --kind-footnote: #facc15;
   --kind-page_header: #a1a1aa;
   --kind-page_footer: #a1a1aa;
@@ -141,6 +143,7 @@
 .kind-picture { --kind-stroke: var(--kind-picture); }
 .kind-track { --kind-stroke: var(--kind-track); }
 .kind-group { --kind-stroke: var(--kind-group); }
+.kind-surface { --kind-stroke: var(--kind-surface); }
 .kind-footnote { --kind-stroke: var(--kind-footnote); }
 .kind-page_header { --kind-stroke: var(--kind-page_header); }
 .kind-page_footer { --kind-stroke: var(--kind-page_footer); }
@@ -3293,6 +3296,8 @@ pre.markup {
 
 /* group */
 .overlay .bbox-group { fill: color-mix(in srgb, var(--kind-group) 14%, transparent); stroke: var(--kind-group); }
+/* A surface (a sheet, a screen) holds the page's contents: outlined only, not to tint them all. */
+.overlay .bbox-surface:not(.selected) { fill: none; stroke: var(--kind-surface); stroke-dasharray: 6 4; }
 
 /* footnote */
 .overlay .bbox-footnote { fill: color-mix(in srgb, var(--kind-footnote) 14%, transparent); stroke: var(--kind-footnote); }
