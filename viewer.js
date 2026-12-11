@@ -573,6 +573,8 @@ let cropPictures = true;
 let clickableLinks = false;
 /** The Preview's chips on pictures, with their class and description (see pictureDetailsChip()). */
 let showPictureDetails = true;
+/** The Preview's picture contents: open in the Flowing layout, placed on the page in the Paged one. */
+let showReadingPictureContents = true;
 /** @type {"pageless" | "paged"} */
 let readingLayoutMode = "paged";
 /** The DocLang pane's view of choice, for any document; Raw is read-only for one that cannot be edited. @type {"visual" | "raw"} */
@@ -719,6 +721,7 @@ const els = {
   cropPicturesLabel: document.getElementById("crop-pictures-label"),
   clickableLinks: document.getElementById("clickable-links"),
   pictureDetails: document.getElementById("picture-details"),
+  readingPictureContents: document.getElementById("reading-picture-contents"),
   showCaptionLinks: document.getElementById("show-caption-links"),
   showCaptionLinksLabel: document.getElementById("show-caption-links-label"),
   layoutLayersLabel: document.getElementById("layout-layers-label"),
@@ -1123,6 +1126,11 @@ els.cropPictures?.addEventListener("change", () => {
 els.clickableLinks?.addEventListener("change", () => {
   clickableLinks = els.clickableLinks.checked;
   els.renderedPane?.classList.toggle("links-clickable", clickableLinks);
+  persistReadingOverlayPrefs();
+});
+els.readingPictureContents?.addEventListener("change", () => {
+  showReadingPictureContents = els.readingPictureContents.checked;
+  applyReadingPictureContents();
   persistReadingOverlayPrefs();
 });
 els.pictureDetails?.addEventListener("change", () => {
@@ -3267,7 +3275,7 @@ function virtualTextHeadLocations(el) {
 
 function elementHeadLocations(el) {
   const own = headLocations(el);
-  return own.length === 4 ? own : virtualTextHeadLocations(el);
+  return isLocationBlock(own) ? own : virtualTextHeadLocations(el);
 }
 
 /** URI of an element's <href> head child, or null. */
@@ -3316,7 +3324,7 @@ function elementLayer(el) {
     const value = layerEl.getAttribute("value") ?? "body";
     return ELEMENT_LAYERS.has(value) ? value : "body";
   }
-  if (headLocations(el).length === 4) return "body";
+  if (isLocationBlock(headLocations(el))) return "body";
   const parent = el.parentElement;
   if (!parent) return "body";
   const nodes = [...parent.childNodes];
@@ -3348,6 +3356,16 @@ function syncReadingLayerCheckboxes() {
   els.renderedPane?.classList.toggle("links-clickable", clickableLinks);
   if (els.pictureDetails) els.pictureDetails.checked = showPictureDetails;
   els.renderedPane?.classList.toggle("picture-details-hidden", !showPictureDetails);
+  if (els.readingPictureContents) els.readingPictureContents.checked = showReadingPictureContents;
+  applyReadingPictureContents();
+}
+
+/** Opens or closes every picture's contents in the Flowing layout, and shows or hides them on the Paged one's pages. */
+function applyReadingPictureContents() {
+  els.renderedPane?.classList.toggle("picture-contents-hidden", !showReadingPictureContents);
+  for (const details of els.renderedPane?.querySelectorAll("details.rendered-picture-contents") ?? []) {
+    details.open = showReadingPictureContents;
+  }
 }
 
 function applyReadingBboxStyle() {
@@ -3395,6 +3413,7 @@ function loadReadingOverlayPrefs() {
     if (typeof data?.cropPictures === "boolean") cropPictures = data.cropPictures;
     if (typeof data?.clickableLinks === "boolean") clickableLinks = data.clickableLinks;
     if (typeof data?.pictureDetails === "boolean") showPictureDetails = data.pictureDetails;
+    if (typeof data?.pictureContents === "boolean") showReadingPictureContents = data.pictureContents;
   } catch {
     /* ignore invalid stored prefs */
   }
@@ -3402,7 +3421,7 @@ function loadReadingOverlayPrefs() {
 
 function persistReadingOverlayPrefs() {
   try {
-    localStorage.setItem(READING_OVERLAY_PREFS_STORAGE_KEY, JSON.stringify({ furniture: showReadingFurniture, background: showReadingBackground, bboxes: showReadingBboxes, bboxStyle: readingBboxStyle, cropPictures, clickableLinks, pictureDetails: showPictureDetails }));
+    localStorage.setItem(READING_OVERLAY_PREFS_STORAGE_KEY, JSON.stringify({ furniture: showReadingFurniture, background: showReadingBackground, bboxes: showReadingBboxes, bboxStyle: readingBboxStyle, cropPictures, clickableLinks, pictureDetails: showPictureDetails, pictureContents: showReadingPictureContents }));
   } catch {
     /* ignore quota / private mode */
   }
@@ -3467,16 +3486,19 @@ function collectElementHeadInfo(el, defaultResolution) {
     isDefault: !layerEl?.hasAttribute("value"),
   });
 
-  const cornerLabels = ["x_min", "y_min", "x_max", "y_max"];
-  if (locs.length === 4) {
-    for (let idx = 0; idx < 4; idx += 1) {
+  const cornerLabels = locs.length === 8
+    ? ["x0", "y0", "x1", "y1", "x2", "y2", "x3", "y3"]
+    : ["x_min", "y_min", "x_max", "y_max"];
+  if (isLocationBlock(locs)) {
+    for (let idx = 0; idx < locs.length; idx += 1) {
       const loc = locs[idx];
       const axisDefault = idx % 2 === 0 ? defaultResolution.width : defaultResolution.height;
       const resolution = locationResolution(loc, axisDefault);
-      const value = loc.getAttribute("value") ?? "0";
+      const value = locationValue(loc);
+      const offPage = value < 0 || value >= resolution;
       rows.push({
         key: cornerLabels[idx],
-        value: `${value} @ ${resolution}`,
+        value: `${value} @ ${resolution}${offPage ? " (off page)" : ""}`,
         isDefault: false,
       });
     }
@@ -3680,6 +3702,7 @@ function initQuickHints() {
   document.addEventListener("mouseover", (e) => moveTitlesToHints(e.target), true);
   document.addEventListener("mousemove", (e) => {
     moveTitlesToHints(e.target); // a title set while the pointer was already there
+    if (e.buttons) return; // no hints on the way of a drag
     const el = quickHintOwner(e.target);
     if (el) {
       owner = el;
@@ -3689,7 +3712,8 @@ function initQuickHints() {
       hideCursorHint();
     }
   });
-  document.addEventListener("mousedown", () => {
+  // On pointerdown: a drag that cancels it (e.g. of a bbox handle) gets no mousedown.
+  document.addEventListener("pointerdown", () => {
     if (!owner) return;
     owner = null;
     hideCursorHint();
@@ -4897,6 +4921,7 @@ function initBboxHints() {
       hideCursorHint();
       return;
     }
+    if (e.target.closest(".bbox-handle[data-hint]")) return; // shown by the quick hints
     const navBtn = e.target.closest(".fragment-nav-btn:not(.fragment-nav-btn-disabled)");
     if (navBtn) {
       const hint = navBtn.getAttribute("data-nav") === "prev"
@@ -6239,7 +6264,7 @@ function insertHeadChild(el, child) {
 
 function setVirtualLayer(el, value) {
   const r = virtualRange(el);
-  if (r.locs.length !== 4) return;
+  if (!isLocationBlock(r.locs)) return;
   const parent = el.parentNode;
   const layerEl = r.nodes.slice(r.idx + 1, r.headEnd).find((n) => n.nodeType === Node.ELEMENT_NODE && localName(n) === "layer");
   if (value === "body") {
@@ -6305,8 +6330,72 @@ function retypeElement(el, tag) {
   if (tag === "heading" && !next.hasAttribute("level")) next.setAttribute("level", "1");
 }
 
-function setElementLocations(el, [x0, y0, x1, y1]) {
-  elementHeadLocations(el).forEach((loc, i) => loc.setAttribute("value", String([x0, y0, x1, y1][i])));
+/** Writes `values` (x and y in turn, in the units of `box`: resW, resH) into `locs`, each in its own resolution. */
+function writeLocationValues(locs, values, box) {
+  const res = state.defaultResolution;
+  locs.forEach((loc, i) => {
+    const axis = i % 2 === 0 ? box.resW : box.resH;
+    const own = locationResolution(loc, i % 2 === 0 ? res.width : res.height);
+    loc.setAttribute("value", String(Math.round(own === axis ? values[i] : (values[i] * own) / axis)));
+  });
+}
+
+/** Makes the element's location block the upright box x0 y0 x1 y1 (a quadrilateral's last four locations go). */
+function setElementLocations(el, [x0, y0, x1, y1], box) {
+  const locs = elementHeadLocations(el);
+  for (const loc of locs.splice(4)) {
+    dropWhitespaceBefore(loc);
+    loc.remove();
+  }
+  writeLocationValues(locs, [x0, y0, x1, y1], box);
+}
+
+/** Makes the element's location block the quadrilateral `quad` (four [x, y] corners, clockwise from the start). */
+function setElementQuad(el, quad, box) {
+  // Upright (to within a unit of rounding) with its content starting at the top-left: that is just a box.
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad;
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  if (near(y0, y1) && near(x1, x2) && near(y2, y3) && near(x3, x0) && x0 < x1 && y0 < y3) {
+    setElementLocations(el, [Math.min(x0, x3), Math.min(y0, y1), Math.max(x1, x2), Math.max(y2, y3)], box);
+    return;
+  }
+  const locs = elementHeadLocations(el);
+  if (locs.length === 4) {
+    // An upright box becomes a quadrilateral: four more locations after its last, spaced like it.
+    const last = locs[3];
+    const prev = last.previousSibling;
+    const ws = prev && isWhitespaceText(prev) ? prev.nodeValue : null;
+    const ref = last.nextSibling;
+    for (let k = 0; k < 4; k += 1) {
+      const loc = last.ownerDocument.createElementNS(last.namespaceURI, "location");
+      const axisFirst = locs[k % 2];
+      if (axisFirst.hasAttribute("resolution")) loc.setAttribute("resolution", axisFirst.getAttribute("resolution"));
+      if (ws) last.parentNode.insertBefore(last.ownerDocument.createTextNode(ws), ref);
+      last.parentNode.insertBefore(loc, ref);
+      locs.push(loc);
+    }
+  }
+  writeLocationValues(locs, quad.flat(), box);
+}
+
+/** The corners of an upright box, clockwise from its top-left, as a quadrilateral. */
+function boxCorners({ x0, y0, x1, y1 }) {
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
+
+/**
+ * Whether a quadrilateral (in the units of `box`) is strictly convex with its corners clockwise on the page, as
+ * DocLang requires: every turn from one edge to the next is to the right (y pointing down).
+ */
+function isConvexClockwise(quad, box) {
+  const p = quad.map(([x, y]) => [x / box.resW, y / box.resH]);
+  for (let a = 0; a < 4; a += 1) {
+    const b = (a + 1) % 4;
+    const c = (b + 1) % 4;
+    const turn = (p[b][0] - p[a][0]) * (p[c][1] - p[b][1]) - (p[b][1] - p[a][1]) * (p[c][0] - p[b][0]);
+    if (!(turn > 0)) return false;
+  }
+  return true;
 }
 
 /** Moves the document one step along the undo (`from`) or redo stack, pushing the current text onto the other. */
@@ -6444,7 +6533,7 @@ function renderInspector() {
   }
   const tag = localName(el);
   const virtual = isVirtualUnit(el);
-  const ownHead = virtual ? elementHeadLocations(el).length === 4 : headLocations(el).length === 4 || firstHeadChild(el, "layer") != null;
+  const ownHead = virtual ? isLocationBlock(elementHeadLocations(el)) : isLocationBlock(headLocations(el)) || firstHeadChild(el, "layer") != null;
   const itemFacet = isListItem(el) && selectedFacet === "item";
   const parts = [];
 
@@ -6551,17 +6640,25 @@ function renderInspector() {
   }
   const actions = document.createElement("div");
   actions.className = "inspector-actions";
-  if (!itemFacet && state.hasPageView && (BBOX_BLOCK_TYPES.has(tag) || virtual) && elementHeadLocations(el).length !== 4) {
+  if (!itemFacet && state.hasPageView && (BBOX_BLOCK_TYPES.has(tag) || virtual) && !isLocationBlock(elementHeadLocations(el))) {
     actions.appendChild(inspectorButton("+ BBOX", "Draw a bounding box for this element on the page", () => {
       startDrawing(`Draw the box for <${tag}>`, (coords) => editSelectedElement((node) => addBboxToElement(node, coords)));
     }));
   }
-  if (!itemFacet && (BBOX_BLOCK_TYPES.has(tag) || virtual) && elementHeadLocations(el).length === 4) {
+  if (!itemFacet && (BBOX_BLOCK_TYPES.has(tag) || virtual) && isLocationBlock(elementHeadLocations(el))) {
     actions.appendChild(inspectorButton("− BBOX", "Drop the bounding box but keep the element (undoable)", () => {
       editSelectedElement(removeBboxFromElement);
     }));
   }
-  if (isAvailable("editing.ocr") && text != null && state.hasPageView && elementHeadLocations(el).length === 4) {
+  const ownBox = !itemFacet && state.hasPageView && isLocationBlock(elementHeadLocations(el))
+    ? state.currentBoxes?.find((b) => b.elementId === selectedElementId)
+    : null;
+  if (ownBox?.quad) {
+    actions.appendChild(inspectorButton("STRAIGHTEN", "Make the quadrilateral its upright bounding box (undoable)", () => {
+      editSelectedElement((node) => setElementLocations(node, [ownBox.x0, ownBox.y0, ownBox.x1, ownBox.y1], ownBox));
+    }));
+  }
+  if (isAvailable("editing.ocr") && text != null && state.hasPageView && isLocationBlock(elementHeadLocations(el))) {
     const ocr = inspectorButton("READ FROM PAGE", "Read the text under this bbox with an in-browser vision model (Granite-Docling) and put it in the text box", () => ocrSelectedElement(ocr));
     actions.appendChild(ocr);
   }
@@ -7028,7 +7125,7 @@ const AFTER_THREAD_TAGS = new Set(["xref", "href", "layer", "location", "caption
 function headElementsOf(el) {
   if (isVirtualUnit(el)) {
     const r = virtualRange(el);
-    return r.locs.length === 4 ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
+    return isLocationBlock(r.locs) ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
   }
   return [...el.childNodes].slice(0, headEndIndex(el)).filter((n) => n.nodeType === Node.ELEMENT_NODE);
 }
@@ -7514,7 +7611,7 @@ function detachUnit(token) {
     if (n !== token && n.nodeType === Node.ELEMENT_NODE && isBoundary(n)) break;
     nodes.push(n);
   }
-  const head = r.locs.length === 4 ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
+  const head = isLocationBlock(r.locs) ? r.nodes.slice(r.idx + 1, r.headEnd).filter((n) => n.nodeType === Node.ELEMENT_NODE) : [];
   const body = nodes.slice(r.headEnd - r.idx);
   const before = token.previousSibling;
   for (const n of nodes) n.remove();
@@ -7764,9 +7861,16 @@ function wireMarkupDrag(root) {
   });
 }
 
-// --- Bbox resize on the page overlay (no free move: it is too easy to do by accident) ---
+// --- Bbox editing on the page overlay (no free move: it is too easy to do by accident) ---
+//
+// An upright box is resized by its sides and corners, as before; dragging a corner with Alt (Option) held frees that
+// corner and makes the box a quadrilateral. A quadrilateral's corners each move on their own, but never so that it
+// stops being strictly convex and clockwise; its corners may leave the page. Either is turned around its centre by the
+// round handle off its top edge (Shift snaps to 15°), which makes a box a quadrilateral too.
 
 const HANDLE_CURSORS = { nw: "nwse-resize", se: "nwse-resize", ne: "nesw-resize", sw: "nesw-resize", n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize" };
+const BOX_CORNER_INDEX = { nw: 0, ne: 1, se: 2, sw: 3 };
+const SVG_NS = "http://www.w3.org/2000/svg";
 
 function syncBboxHandles() {
   const svg = liveOverlaySvg();
@@ -7775,34 +7879,103 @@ function syncBboxHandles() {
   const el = state.idToElement?.get(selectedElementId);
   const box = state.currentBoxes?.find((b) => b.elementId === selectedElementId);
   const img = livePageImg();
-  if (!el || !box || !img || elementHeadLocations(el).length !== 4) return;
+  if (!el || !box || !img || !isLocationBlock(elementHeadLocations(el))) return;
   if (isListItem(el) && selectedFacet === "item") return; // the bbox belongs to the item's text
-  const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  const group = document.createElementNS(SVG_NS, "g");
   group.setAttribute("class", "bbox-handles");
   svg.appendChild(group);
   drawBboxHandles(group, box, img);
 }
 
+/** Image pixels per screen pixel times `px`: a size that stays the same on screen, whatever the zoom. */
+function screenSize(img, px) {
+  return px * (img.naturalWidth / (img.getBoundingClientRect().width || img.naturalWidth));
+}
+
+function quadToPixels(quad, box, img) {
+  return quad.map(([x, y]) => [(x / box.resW) * img.naturalWidth, (y / box.resH) * img.naturalHeight]);
+}
+
+function quadFromPixels(pts, box, img) {
+  return pts.map(([x, y]) => [Math.round((x / img.naturalWidth) * box.resW), Math.round((y / img.naturalHeight) * box.resH)]);
+}
+
+/**
+ * Where the rotate handle sits: off the middle of the top edge (first to second corner), away from the inside;
+ * off the bottom edge instead when that would leave the page (the overlay clips it), else just inside the top edge.
+ */
+function rotateHandlePos(pts, size, img) {
+  const off = size * 3;
+  const fits = ([x, y]) => x >= size && y >= size && x <= img.naturalWidth - size && y <= img.naturalHeight - size;
+  const offEdge = ([ax, ay], [bx, by], sign) => {
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const mid = [(ax + bx) / 2, (ay + by) / 2];
+    return { mid, pos: [mid[0] + sign * ((by - ay) / len) * off, mid[1] - sign * ((bx - ax) / len) * off] };
+  };
+  const candidates = [offEdge(pts[0], pts[1], 1), offEdge(pts[2], pts[3], 1), offEdge(pts[0], pts[1], -1)];
+  return candidates.find((c) => fits(c.pos)) ?? candidates[0];
+}
+
+/** Gives a handle a hover hint, shown by the viewer's own tooltip (see initQuickHints). */
+function withHint(node, text) {
+  node.dataset.hint = text;
+  return node;
+}
+
 function drawBboxHandles(group, box, img) {
   group.replaceChildren();
-  const { x, y, w, h } = boxPixelRect(box, img);
-  // A fixed size on screen, whatever the zoom: image pixels per screen pixel times the screen size.
-  const size = BBOX_HANDLE_SCREEN_PX * (img.naturalWidth / (img.getBoundingClientRect().width || img.naturalWidth));
-  const pos = {
-    nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2],
-    se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2],
-  };
-  for (const name of BBOX_HANDLES) {
-    const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    r.setAttribute("class", "bbox-handle");
-    r.setAttribute("data-handle", name);
-    r.setAttribute("x", String(pos[name][0] - size / 2));
-    r.setAttribute("y", String(pos[name][1] - size / 2));
-    r.setAttribute("width", String(size));
-    r.setAttribute("height", String(size));
-    r.style.cursor = HANDLE_CURSORS[name];
-    group.appendChild(r);
+  const size = screenSize(img, BBOX_HANDLE_SCREEN_PX);
+  const quad = box.quad ?? boxCorners(box);
+  const pts = quadToPixels(quad, box, img);
+  const { mid, pos } = rotateHandlePos(pts, size, img);
+  const stem = document.createElementNS(SVG_NS, "line");
+  stem.setAttribute("class", "bbox-handle-stem");
+  stem.setAttribute("x1", String(mid[0]));
+  stem.setAttribute("y1", String(mid[1]));
+  stem.setAttribute("x2", String(pos[0]));
+  stem.setAttribute("y2", String(pos[1]));
+  group.appendChild(stem);
+  if (box.quad) {
+    const outline = document.createElementNS(SVG_NS, "polygon");
+    outline.setAttribute("class", "bbox-handle-outline");
+    outline.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+    group.appendChild(outline);
+    pts.forEach(([x, y], i) => {
+      const c = document.createElementNS(SVG_NS, "rect");
+      c.setAttribute("class", `bbox-handle${i === 0 ? " bbox-handle-start" : ""}`);
+      c.setAttribute("data-handle", `c${i}`);
+      c.setAttribute("x", String(x - size / 2));
+      c.setAttribute("y", String(y - size / 2));
+      c.setAttribute("width", String(size));
+      c.setAttribute("height", String(size));
+      c.style.cursor = "move";
+      group.appendChild(withHint(c, i === 0 ? "Drag to move this corner, where the content starts" : "Drag to move this corner"));
+    });
+  } else {
+    const { x, y, w, h } = boxPixelRect(box, img);
+    const at = {
+      nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2],
+      se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2],
+    };
+    for (const name of BBOX_HANDLES) {
+      const r = document.createElementNS(SVG_NS, "rect");
+      r.setAttribute("class", "bbox-handle");
+      r.setAttribute("data-handle", name);
+      r.setAttribute("x", String(at[name][0] - size / 2));
+      r.setAttribute("y", String(at[name][1] - size / 2));
+      r.setAttribute("width", String(size));
+      r.setAttribute("height", String(size));
+      r.style.cursor = HANDLE_CURSORS[name];
+      group.appendChild(withHint(r, name.length === 2 ? "Drag to resize · Alt/⌥-drag to move this corner on its own" : "Drag to resize"));
+    }
   }
+  const rot = document.createElementNS(SVG_NS, "circle");
+  rot.setAttribute("class", "bbox-handle bbox-handle-rotate");
+  rot.setAttribute("data-handle", "rotate");
+  rot.setAttribute("cx", String(pos[0]));
+  rot.setAttribute("cy", String(pos[1]));
+  rot.setAttribute("r", String(size / 2));
+  group.appendChild(withHint(rot, "Drag to rotate · Shift snaps to 15°"));
 }
 
 function onOverlayPointerDown(e) {
@@ -7823,6 +7996,29 @@ function onOverlayPointerDown(e) {
   e.stopPropagation();
   svg.setPointerCapture(e.pointerId);
 
+  // A corner dragged with Alt, or a turn, makes an upright box a quadrilateral.
+  const cornerOfBox = BOX_CORNER_INDEX[mode];
+  const asQuad = Boolean(box.quad) || mode === "rotate" || (e.altKey && cornerOfBox != null);
+  if (asQuad) beginQuadDrag(svg, img, box, mode.startsWith("c") ? Number(mode.slice(1)) : cornerOfBox ?? "rotate", start);
+  else beginBoxResize(svg, img, box, mode, start);
+}
+
+/** Hides the element's own outline (and start tick) on the overlay while the handles draw it where it goes. */
+function hideOwnOutline(svg) {
+  const own = [...svg.querySelectorAll(`.bbox[data-element-id="${selectedElementId}"]`)];
+  for (const n of own) n.style.visibility = "hidden";
+  return own;
+}
+
+function endOverlayDrag(svg, onMove, onUp) {
+  svg.removeEventListener("pointermove", onMove);
+  svg.removeEventListener("pointerup", onUp);
+  svg.removeEventListener("pointercancel", onUp);
+  pagePanSuppressClick = true; // the click that follows a drag must not re-select
+  setTimeout(() => { pagePanSuppressClick = false; }, 0);
+}
+
+function beginBoxResize(svg, img, box, mode, start) {
   const orig = { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 };
   const rect = svg.querySelector(`rect.bbox[data-element-id="${selectedElementId}"]`);
   const group = svg.querySelector(".bbox-handles");
@@ -7851,14 +8047,57 @@ function onOverlayPointerDown(e) {
     if (group) drawBboxHandles(group, live, img);
   };
   const onUp = () => {
-    svg.removeEventListener("pointermove", onMove);
-    svg.removeEventListener("pointerup", onUp);
-    svg.removeEventListener("pointercancel", onUp);
-    pagePanSuppressClick = true; // the click that follows a drag must not re-select
-    setTimeout(() => { pagePanSuppressClick = false; }, 0);
-    if (moved) {
-      editSelectedElement((el) => setElementLocations(el, [live.x0, live.y0, live.x1, live.y1]));
+    endOverlayDrag(svg, onMove, onUp);
+    if (moved) editSelectedElement((el) => setElementLocations(el, [live.x0, live.y0, live.x1, live.y1], box));
+  };
+  svg.addEventListener("pointermove", onMove);
+  svg.addEventListener("pointerup", onUp);
+  svg.addEventListener("pointercancel", onUp);
+}
+
+/** Drags one corner (`what` its index) or turns the whole (`what` "rotate"), keeping it strictly convex and clockwise. */
+function beginQuadDrag(svg, img, box, what, start) {
+  const origQuad = box.quad ?? boxCorners(box);
+  const origPts = quadToPixels(origQuad, box, img);
+  const centre = [origPts.reduce((a, p) => a + p[0], 0) / 4, origPts.reduce((a, p) => a + p[1], 0) / 4];
+  const startAngle = Math.atan2(start.y - centre[1], start.x - centre[0]);
+  const edgeAngle = Math.atan2(origPts[1][1] - origPts[0][1], origPts[1][0] - origPts[0][0]);
+  const group = svg.querySelector(".bbox-handles");
+  const own = hideOwnOutline(svg);
+  const live = { ...box, quad: origQuad };
+  let moved = false;
+  if (what === "rotate") svg.classList.add("is-rotating"); // the turning cursor stays for the whole drag
+
+  const onMove = (ev) => {
+    const p = imageCoordsFromEvent(svg, ev);
+    if (!p) return;
+    let pts;
+    if (what === "rotate") {
+      let turn = Math.atan2(p.y - centre[1], p.x - centre[0]) - startAngle;
+      if (ev.shiftKey) {
+        // Snap where the top edge (first to second corner) ends up, not the turn itself, to 15° steps.
+        const step = Math.PI / 12;
+        turn = Math.round((edgeAngle + turn) / step) * step - edgeAngle;
+      }
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      pts = origPts.map(([x, y]) => [
+        centre[0] + (x - centre[0]) * cos - (y - centre[1]) * sin,
+        centre[1] + (x - centre[0]) * sin + (y - centre[1]) * cos,
+      ]);
+    } else {
+      pts = origPts.map((pt, i) => (i === what ? [pt[0] + p.x - start.x, pt[1] + p.y - start.y] : pt));
     }
+    const quad = quadFromPixels(pts, box, img);
+    if (!isConvexClockwise(quad, box)) return; // stays where it last was valid
+    live.quad = quad;
+    moved = quad.some((c, i) => c[0] !== origQuad[i][0] || c[1] !== origQuad[i][1]);
+    if (group) drawBboxHandles(group, live, img);
+  };
+  const onUp = () => {
+    endOverlayDrag(svg, onMove, onUp);
+    svg.classList.remove("is-rotating");
+    if (moved) editSelectedElement((el) => setElementQuad(el, live.quad, box));
+    else for (const n of own) n.style.visibility = "";
   };
   svg.addEventListener("pointermove", onMove);
   svg.addEventListener("pointerup", onUp);
@@ -9563,13 +9802,17 @@ function buildLiveOverlay(wrap, img, pageNum, segment, elementIds, boxes) {
   const { defaultResolution } = state;
   const pagedCanvas = els.renderedPane && livePaneRoot(els.renderedPane).querySelector(".paged-canvas");
   if (pagedCanvas && img.naturalWidth && img.naturalHeight) {
-    pagedCanvas.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-    pagedCanvas.dataset.aspectW = String(img.naturalWidth);
-    pagedCanvas.dataset.aspectH = String(img.naturalHeight);
+    setPagedCanvasShape(pagedCanvas, img.naturalWidth, img.naturalHeight);
     fitPagedCanvas();
   }
 
   wrap.querySelector(":scope > svg.overlay")?.remove();
+  // Locations moved off the page or back (e.g. by an edit): the page takes its new margin first.
+  if (img.naturalWidth && syncPageMargin(img)) {
+    resetPageLayoutCache();
+    if (pageStream) applyStreamImageSize(img);
+    else applyPageImageSize(img);
+  }
   const readingOrderSteps = collectReadingOrderSteps(segment, elementIds, boxes, state.readingOrder);
   state.pageViewOverlay = { boxes, readingOrderSteps };
   if (boxes.length) wrap.appendChild(buildLiveOverlaySvg(img, pageNum, segment, elementIds, boxes, readingOrderSteps));
@@ -10126,7 +10369,7 @@ function onStreamImageLoad(page) {
   applyBboxVisibility();
   // The Paged Preview's page takes the shape of this page; the follower the leader's place.
   const canvas = els.renderedPane && pageBlockFor(els.renderedPane, page.pageNum)?.querySelector(".paged-canvas");
-  if (canvas && canvas.dataset.aspectW !== String(page.img.naturalWidth)) {
+  if (canvas && canvas.dataset.imgW !== String(page.img.naturalWidth)) {
     setPagedCanvasAspect(canvas, page.pageNum);
     fitPagedCanvas();
   }
@@ -10137,9 +10380,14 @@ function applyStreamImageSize(img) {
   const aspect = img.naturalWidth && img.naturalHeight ? img.naturalHeight / img.naturalWidth : pageStream.fallbackAspect;
   // A page not loaded yet is sized as one of the shape the stream expects.
   const naturalW = img.naturalWidth || OVERLAY_REF_IMAGE_WIDTH;
-  const w = Math.max(1, Math.floor(fitScaleFor(naturalW, naturalW * aspect) * naturalW * pageZoomFactor()));
+  syncPageMargin(img);
+  const m = img.parentElement?.pageMargin;
+  const fx = m ? 1 + m.l + m.r : 1;
+  const fy = m ? 1 + m.t + m.b : 1;
+  const w = Math.max(1, Math.floor(fitScaleFor(naturalW * fx, naturalW * aspect * fy) * naturalW * pageZoomFactor()));
   img.style.width = `${w}px`;
   img.style.height = `${Math.floor(w * aspect)}px`;
+  applyPageMarginBox(img, w, Math.floor(w * aspect));
   img.style.maxWidth = "none";
   img.style.maxHeight = "none";
   if (img.naturalWidth) img.dataset.layoutReady = "1";
@@ -10540,9 +10788,7 @@ function renderReadingPane(segment, elementIds, boxes, defaultResolution) {
     // than being stuck with the defaultResolution fallback until next page load.
     const existingImg = livePageImg();
     if (existingImg?.naturalWidth && existingImg?.naturalHeight) {
-      canvas.style.aspectRatio = `${existingImg.naturalWidth} / ${existingImg.naturalHeight}`;
-      canvas.dataset.aspectW = String(existingImg.naturalWidth);
-      canvas.dataset.aspectH = String(existingImg.naturalHeight);
+      setPagedCanvasShape(canvas, existingImg.naturalWidth, existingImg.naturalHeight);
     }
     els.renderedPane.appendChild(canvas);
     els.renderedPane.scrollTop = 0;
@@ -10678,11 +10924,7 @@ function sizePagedCanvas(canvas) {
 
 /** Gives a Paged page the shape of its page image, at once when the Original has it loaded, else once it loads. */
 function setPagedCanvasAspect(canvas, pageNum) {
-  const set = (img) => {
-    canvas.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
-    canvas.dataset.aspectW = String(img.naturalWidth);
-    canvas.dataset.aspectH = String(img.naturalHeight);
-  };
+  const set = (img) => setPagedCanvasShape(canvas, img.naturalWidth, img.naturalHeight);
   const shown = pageStream?.pages[pageNum - 1]?.img ?? (pageNum === state?.currentPage ? livePageImg() : null);
   if (shown?.naturalWidth) {
     set(shown);
@@ -10763,8 +11005,10 @@ function onPreviewScrolled() {
 }
 
 function getCachedFitScale(img) {
-  const imgW = img?.naturalWidth || 0;
-  const imgH = img?.naturalHeight || 0;
+  // The page fits with its margin, if any (see pageMarginFor()).
+  const m = img?.parentElement?.pageMargin;
+  const imgW = (img?.naturalWidth || 0) * (m ? 1 + m.l + m.r : 1);
+  const imgH = (img?.naturalHeight || 0) * (m ? 1 + m.t + m.b : 1);
   const { w, h } = pageFitArea();
   const c = pageLayoutCache;
   if (c && c.w === w && c.h === h && c.imgW === imgW && c.imgH === imgH && c.mode === pageFitMode) return c.fitScale;
@@ -10773,8 +11017,62 @@ function getCachedFitScale(img) {
   return fitScale;
 }
 
+/** How far off the page its locations reach (e.g. a photographed sheet's corners), as fractions of the page's width
+ * and height per side, with room for the handles: the margin the Original shows around the page; null for none. */
+const PAGE_MARGIN_MAX = 0.5;
+const PAGE_MARGIN_PAD = 0.02;
+function offPageReach(boxes) {
+  let l = 0, t = 0, r = 0, b = 0;
+  for (const box of boxes ?? []) {
+    for (const [x, y] of box.quad ?? [[box.x0, box.y0], [box.x1, box.y1]]) {
+      const fx = x / box.resW;
+      const fy = y / box.resH;
+      l = Math.max(l, -fx);
+      r = Math.max(r, fx - 1);
+      t = Math.max(t, -fy);
+      b = Math.max(b, fy - 1);
+    }
+  }
+  // Not for rounding's sake.
+  const EPS = 1e-6;
+  [l, t, r, b] = [l, t, r, b].map((v) => (v > EPS ? v : 0));
+  if (!(l > 0 || t > 0 || r > 0 || b > 0)) return null;
+  const side = (v) => (v > 0 ? Math.min(PAGE_MARGIN_MAX, v + PAGE_MARGIN_PAD) : 0);
+  return { l: side(l), t: side(t), r: side(r), b: side(b) };
+}
+
+function pageMarginFor(pageNum) {
+  if (!state?.segments || !pageNum) return null;
+  const boxes = pageNum === state.currentPage && state.currentBoxes ? state.currentBoxes : pageContextFor(pageNum).boxes;
+  return offPageReach(boxes);
+}
+
+/** Takes the page's margin for its current locations onto its view (before sizing it); true if it changed. */
+function syncPageMargin(img) {
+  const wrap = img?.parentElement;
+  if (!wrap) return false;
+  const m = pageMarginFor(Number(wrap.dataset.page) || state?.currentPage);
+  const changed = JSON.stringify(m) !== JSON.stringify(wrap.pageMargin ?? null);
+  wrap.pageMargin = m;
+  return changed;
+}
+
+/** Lays the page's margin out around its image of `w` × `h` screen pixels. */
+function applyPageMarginBox(img, w, h) {
+  const wrap = img.parentElement;
+  const m = wrap?.pageMargin;
+  if (!wrap) return;
+  wrap.classList.toggle("has-page-margin", Boolean(m));
+  wrap.style.padding = m ? `${m.t * h}px ${m.r * w}px ${m.b * h}px ${m.l * w}px` : "";
+  wrap.style.setProperty("--page-inset-t", `${m ? m.t * h : 0}px`);
+  wrap.style.setProperty("--page-inset-l", `${m ? m.l * w : 0}px`);
+  wrap.style.setProperty("--page-img-w", `${w}px`);
+  wrap.style.setProperty("--page-img-h", `${h}px`);
+}
+
 function applyPageImageSize(img, pane = els.pagePane) {
   if (!img?.naturalWidth || !img.naturalHeight) return false;
+  syncPageMargin(img);
   pageZoomPercent = Math.max(pageZoomMin(), pageZoomPercent);
   const fitScale = getCachedFitScale(img, pane);
   const scale = fitScale * (pageZoomPercent / PAGE_ZOOM_DEFAULT);
@@ -10783,6 +11081,7 @@ function applyPageImageSize(img, pane = els.pagePane) {
   const nextW = `${w}px`;
   const nextH = `${h}px`;
   const unchanged = img.style.width === nextW && img.style.height === nextH;
+  applyPageMarginBox(img, w, h);
   if (!unchanged) {
     img.style.width = nextW;
     img.style.height = nextH;
@@ -11154,7 +11453,7 @@ function collectBoundingBoxes(segment, defaultResolution, elementIds) {
   const boxes = [];
   walkElements(segment, (el) => {
     const locs = headLocations(el);
-    if (locs.length !== 4) return;
+    if (!isLocationBlock(locs)) return;
     const elementId = elementIds.get(el);
     if (!elementId) return;
     pushBoundingBox(
@@ -11188,7 +11487,7 @@ function collectCaptionLinks(segment, elementIds, boxes) {
     const captionBox = captionId ? boxById.get(captionId) : null;
     if (!captionBox) return;
     const host = el.parentElement;
-    if (!host || headLocations(host).length !== 4) return;
+    if (!host || !isLocationBlock(headLocations(host))) return;
     const hostId = elementIds.get(host);
     const hostBox = hostId ? boxById.get(hostId) : null;
     if (!hostBox) return;
@@ -11512,12 +11811,9 @@ function updateBboxNavButtons() {
 /** @returns {{ l: number, t: number, r: number, b: number } | null} bbox normalized by location resolution */
 function normalizedHeadBBox(el) {
   const locs = headLocations(el);
-  if (locs.length !== 4) return null;
-  const [l, t, r, b] = locs.map((loc) => {
-    const res = parseInt(loc.getAttribute("resolution") ?? "", 10);
-    return parseInt(loc.getAttribute("value") ?? "0", 10) / (res > 0 ? res : 1);
-  });
-  return { l, t, r, b };
+  if (!isLocationBlock(locs)) return null;
+  const box = locationBlockBox(locs, { width: 1, height: 1 });
+  return { l: box.x0 / box.resW, t: box.y0 / box.resH, r: box.x1 / box.resW, b: box.y1 / box.resH };
 }
 
 /** True when the caption's bbox lies above, or (vertically overlapping) left of, its host's bbox. */
@@ -11589,7 +11885,7 @@ function hasVirtualTextLocations(el) {
 }
 
 function isVirtualTextOverlayUnit(el) {
-  if (headLocations(el).length === 4) return false;
+  if (isLocationBlock(headLocations(el))) return false;
   if (!hasVirtualTextLocations(el)) return false;
   const tag = localName(el);
   if (tag === "ldiv" && localName(el.parentElement) === "list") return true;
@@ -11648,7 +11944,7 @@ function isOtslContentElementOf(el, containerTags) {
 /** True when the element is drawn as a bbox on the page view (contents included; see isElementOverlayHidden). */
 function hasOverlayBox(el) {
   if (!isReadingOrderUnit(el)) return false;
-  if (headLocations(el).length === 4) return true;
+  if (isLocationBlock(headLocations(el))) return true;
   return isVirtualTextOverlayUnit(el);
 }
 
@@ -11669,22 +11965,43 @@ function collectReadingOrderSteps(segment, elementIds, boxes, readingOrder) {
   return steps;
 }
 
-function pushBoundingBox(boxes, locs, defaultResolution, kind, tag, elementId, layer = "body") {
-  const [x0el, y0el, x1el, y1el] = locs;
-  const resW = locationResolution(x0el, defaultResolution.width);
-  const resH = locationResolution(y0el, defaultResolution.height);
-  boxes.push({
-    kind,
-    tag,
-    elementId,
-    layer,
-    x0: parseInt(x0el.getAttribute("value") ?? "0", 10),
-    y0: parseInt(y0el.getAttribute("value") ?? "0", 10),
-    x1: parseInt(x1el.getAttribute("value") ?? "0", 10),
-    y1: parseInt(y1el.getAttribute("value") ?? "0", 10),
-    resW,
-    resH,
+/**
+ * A location block as a box: x0 y0 x1 y1 bound it upright, which is all most uses need. Eight locations also give
+ * `quad`, its four corners clockwise from the top-left of its text, in the same units.
+ */
+function locationBlockBox(locs, defaultResolution) {
+  const resW = locationResolution(locs[0], defaultResolution.width);
+  const resH = locationResolution(locs[1], defaultResolution.height);
+  // Each value in the units of its axis' first location, should a location carry a resolution of its own.
+  const v = locs.map((loc, i) => {
+    const axis = i % 2 === 0 ? resW : resH;
+    const own = locationResolution(loc, i % 2 === 0 ? defaultResolution.width : defaultResolution.height);
+    return own === axis ? locationValue(loc) : (locationValue(loc) * axis) / own;
   });
+  if (v.length !== 8) return { x0: v[0], y0: v[1], x1: v[2], y1: v[3], resW, resH };
+  const quad = [0, 2, 4, 6].map((k) => [v[k], v[k + 1]]);
+  const xs = quad.map((p) => p[0]);
+  const ys = quad.map((p) => p[1]);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys), resW, resH, quad };
+}
+
+function pushBoundingBox(boxes, locs, defaultResolution, kind, tag, elementId, layer = "body") {
+  boxes.push({ kind, tag, elementId, layer, ...locationBlockBox(locs, defaultResolution) });
+}
+
+/** A box's quadrilateral in image pixels, or null for an upright box. */
+function boxPixelQuad(b, img) {
+  return b.quad?.map(([x, y]) => [(x / b.resW) * img.naturalWidth, (y / b.resH) * img.naturalHeight]) ?? null;
+}
+
+function pointInPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i];
+    const [xj, yj] = pts[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
 
 function collectListVirtualTextBoxes(list, defaultResolution, boxes, elementIds) {
@@ -11783,9 +12100,19 @@ function isCellToken(tag) {
   return CELL_TOKENS.has(tag);
 }
 
+/**
+ * An element's location block: four <location>s (x0 y0 x1 y1, top-left and bottom-right of an upright box), or
+ * eight (x0 y0 … x3 y3, the corners of a quadrilateral, clockwise from the top-left of its text, so they also say
+ * which way the text runs). Any other count is not a location block.
+ */
+function isLocationBlock(locs) {
+  return locs.length === 4 || locs.length === 8;
+}
+
 /** @returns {{ locs: Element[], nextIndex: number } | null} */
 function parseElementHeadAt(nodes, startIdx) {
   const locs = [];
+  let afterFour = null; // where a 4-location head ends, should no fifth to eighth follow
   let i = startIdx;
   while (i < nodes.length) {
     const node = nodes[i];
@@ -11797,7 +12124,8 @@ function parseElementHeadAt(nodes, startIdx) {
     if (tag === "location") {
       locs.push(node);
       i += 1;
-      if (locs.length === 4) return { locs, nextIndex: i };
+      if (locs.length === 4) afterFour = i;
+      if (locs.length === 8) return { locs, nextIndex: i };
       continue;
     }
     if (locs.length) break;
@@ -11807,7 +12135,7 @@ function parseElementHeadAt(nodes, startIdx) {
     }
     break;
   }
-  return locs.length === 4 ? { locs, nextIndex: i } : null;
+  return afterFour == null ? null : { locs: locs.slice(0, 4), nextIndex: afterFour };
 }
 
 function walkElements(nodes, fn) {
@@ -11835,6 +12163,11 @@ function findNearestLocatedBox(el, elementIds, boxById) {
     node = node.parentElement;
   }
   return null;
+}
+
+/** A <location>'s coordinate on its axis: negative, or not less than the axis' resolution, off the page. */
+function locationValue(loc) {
+  return parseInt(loc.getAttribute("value") ?? "0", 10);
 }
 
 function locationResolution(el, axisDefault) {
@@ -12361,13 +12694,24 @@ function appendFragmentNavButtons(svg, img, items) {
   const radius = overlayUserLength(2 * 1.5);
 
   for (const item of items) {
-    const { x, y, w, h } = boxPixelRect(item.box, img);
     const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
     group.setAttribute("class", "fragment-nav");
     group.setAttribute("data-element-id", item.elementId);
 
-    const rowY = y + h - inset - btnSize;
-    const nextX = x + w - inset - btnSize;
+    // In the content's bottom-right corner, along its bottom edge: for a quadrilateral, its third corner, turned with
+    // the edge from the fourth (turned only, so the buttons stay square and their size).
+    const quad = boxPixelQuad(item.box, img);
+    let ox = 0;
+    let oy = 0;
+    if (quad) {
+      const [, , [cx, cy], [dx, dy]] = quad;
+      group.setAttribute("transform", `translate(${cx} ${cy}) rotate(${(Math.atan2(cy - dy, cx - dx) * 180) / Math.PI})`);
+    } else {
+      const { x, y, w, h } = boxPixelRect(item.box, img);
+      [ox, oy] = [x + w, y + h];
+    }
+    const rowY = oy - inset - btnSize;
+    const nextX = ox - inset - btnSize;
     const prevX = nextX - gap - btnSize;
 
     appendFragmentNavButton(group, prevX, rowY, btnSize, radius, fontSize, "prev", "‹", item.hasPrev);
@@ -12461,7 +12805,9 @@ function hitTestBoxes(boxes, img, x, y) {
   let bestArea = Infinity;
   for (const b of boxes) {
     const { x: bx, y: by, w, h, area } = boxPixelRect(b, img);
-    if (x >= bx && x <= bx + w && y >= by && y <= by + h && area < bestArea) {
+    const quad = boxPixelQuad(b, img);
+    const inside = quad ? pointInPolygon(x, y, quad) : x >= bx && x <= bx + w && y >= by && y <= by + h;
+    if (inside && area < bestArea) {
       best = b;
       bestArea = area;
     }
@@ -12472,7 +12818,12 @@ function hitTestBoxes(boxes, img, x, y) {
 function buildOverlay(img, boxes, captionLinks = [], xrefLinks = [], readingOrderSteps = [], keyValueLinks = [], fragmentLinks = [], fragmentNavItems = [], defaultResolution = { width: 512, height: 512 }, { pageNum = null } = {}) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("overlay");
-  svg.setAttribute("viewBox", `0 0 ${img.naturalWidth} ${img.naturalHeight}`);
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const m = img.parentElement?.pageMargin;
+  // Over the page's margin too, where its locations reach off it: its coordinates stay the image's.
+  svg.setAttribute("viewBox", m ? `${-m.l * W} ${-m.t * H} ${W * (1 + m.l + m.r)} ${H * (1 + m.t + m.b)}` : `0 0 ${W} ${H}`);
+  if (m) svg.setAttribute("preserveAspectRatio", "none");
   svg.dataset.scaleKey = overlayScaleKey(img);
   svg.setAttribute("overflow", "hidden");
 
@@ -12487,21 +12838,38 @@ function buildOverlay(img, boxes, captionLinks = [], xrefLinks = [], readingOrde
 
   for (const b of sortedOverlayBoxes(boxes)) {
     const { x, y, w, h } = boxPixelRect(b, img);
+    const quad = boxPixelQuad(b, img);
     const cls = bboxClassForKind(b.kind);
     const kindClass = kindClassForTag(b.kind);
     const layerClass = layerClassForValue(b.layer ?? "body");
 
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", quad ? "polygon" : "rect");
     rect.setAttribute(
       "class",
-      `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""}`,
+      `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""}${quad ? " bbox-quad" : ""}`,
     );
-    rect.setAttribute("x", String(x));
-    rect.setAttribute("y", String(y));
-    rect.setAttribute("width", String(Math.max(w, 1)));
-    rect.setAttribute("height", String(Math.max(h, 1)));
+    if (quad) {
+      rect.setAttribute("points", quad.map((p) => p.join(",")).join(" "));
+    } else {
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", String(y));
+      rect.setAttribute("width", String(Math.max(w, 1)));
+      rect.setAttribute("height", String(Math.max(h, 1)));
+    }
     rect.setAttribute("data-element-id", b.elementId);
     svg.appendChild(rect);
+    // Where the text starts and which way it runs: a tick along its top edge, from its first corner.
+    if (quad) {
+      const [[ax, ay], [bx, by]] = quad;
+      const tick = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      tick.setAttribute("class", `bbox bbox-${cls} ${kindClass}${layerClass ? ` ${layerClass}` : ""} bbox-quad-start`);
+      tick.setAttribute("x1", String(ax));
+      tick.setAttribute("y1", String(ay));
+      tick.setAttribute("x2", String(ax + (bx - ax) * 0.15));
+      tick.setAttribute("y2", String(ay + (by - ay) * 0.15));
+      tick.setAttribute("data-element-id", b.elementId);
+      svg.appendChild(tick);
+    }
   }
 
   appendFragmentNavButtons(svg, img, fragmentNavItems);
@@ -13709,26 +14077,149 @@ function buildRenderedView(segment, elementIds, { joins = null, pageNum = 0 } = 
   return root;
 }
 
+/**
+ * Puts each quadrilateral slot of a Paged page exactly onto its quadrilateral, perspective included: the CSS lays
+ * the slot out (its size and an average parallelogram, see .paged-el-slot-quad), and this maps that box's corners
+ * onto the quadrilateral's. The mapping is in pixels, so it is worked out again whenever the page changes size.
+ */
+const quadSlotObserver = new ResizeObserver((entries) => {
+  for (const { target } of entries) layoutQuadSlots(target);
+});
+
+function layoutQuadSlots(canvas) {
+  const cw = canvas.clientWidth;
+  const ch = canvas.clientHeight;
+  if (!cw || !ch) return;
+  for (const slot of canvas.querySelectorAll(".paged-el-slot-quad")) {
+    const w = slot.offsetWidth;
+    const h = slot.offsetHeight;
+    if (!slot.pagedQuad || !w || !h) continue;
+    const corners = slot.pagedQuad.map(([fx, fy]) => [fx * cw - slot.offsetLeft, fy * ch - slot.offsetTop]);
+    slot.style.transformOrigin = "0 0";
+    slot.style.transform = rectToQuadMatrix3d(w, h, corners);
+  }
+}
+
+/**
+ * The homography from the unit square onto the quadrilateral (corners clockwise from the one (0, 0) goes to), after Heckbert:
+ * (u, v) goes to ((a·u + b·v + x0) / w, (d·u + e·v + y0) / w) with w = g·u + k·v + 1.
+ */
+function unitSquareToQuad([[x0, y0], [x1, y1], [x2, y2], [x3, y3]]) {
+  const dx3 = x0 - x1 + x2 - x3;
+  const dy3 = y0 - y1 + y2 - y3;
+  let g = 0;
+  let k = 0;
+  if (Math.abs(dx3) > 1e-9 || Math.abs(dy3) > 1e-9) {
+    const dx1 = x1 - x2;
+    const dx2 = x3 - x2;
+    const dy1 = y1 - y2;
+    const dy2 = y3 - y2;
+    const det = dx1 * dy2 - dx2 * dy1;
+    g = (dx3 * dy2 - dx2 * dy3) / det;
+    k = (dx1 * dy3 - dx3 * dy1) / det;
+  }
+  return { a: x1 - x0 + g * x1, b: x3 - x0 + k * x3, d: y1 - y0 + g * y1, e: y3 - y0 + k * y3, g, k, x0, y0 };
+}
+
+/** The CSS matrix3d() that takes the box (0, 0)–(w, h) onto the quadrilateral: its corners clockwise from (0, 0). */
+function rectToQuadMatrix3d(w, h, quad) {
+  // The box onto the unit square, then that onto the quadrilateral.
+  const { a, b, d, e, g, k, x0, y0 } = unitSquareToQuad(quad);
+  const m = [a / w, d / w, 0, g / w, b / h, e / h, 0, k / h, 0, 0, 1, 0, x0, y0, 0, 1];
+  return `matrix3d(${m.join(", ")})`;
+}
+
+
+const PAGED_FRAME_RES = 100000;
+
+/**
+ * How a Paged page puts its page's locations on its canvas, or null for as they are: the page in its margin, where
+ * they reach off it, as the Original's (offPageReach()); the boxes given in the canvas's fractions.
+ */
+function pagedFrameFor(boxes) {
+  const margin = offPageReach(boxes);
+  if (!margin) return null;
+  const { l, t, r, b: bm } = margin;
+  const fw = 1 + l + r;
+  const fh = 1 + t + bm;
+  const R = PAGED_FRAME_RES;
+  const at = ([x, y], b) => [((x / b.resW + l) / fw) * R, ((y / b.resH + t) / fh) * R];
+  return {
+    margin,
+    boxes: boxes.map((b) => {
+      const [x0, y0] = at([b.x0, b.y0], b);
+      const [x1, y1] = at([b.x1, b.y1], b);
+      return { ...b, resW: R, resH: R, x0, y0, x1, y1, quad: b.quad?.map((p) => at(p, b)) };
+    }),
+  };
+}
+
+/** Shapes a Paged page for its page image of `imgW` × `imgH` pixels: the page's, with its margin. */
+function setPagedCanvasShape(canvas, imgW, imgH) {
+  const f = canvas.pagedFrame;
+  let w = imgW;
+  let h = imgH;
+  if (f) {
+    w *= 1 + f.margin.l + f.margin.r;
+    h *= 1 + f.margin.t + f.margin.b;
+  }
+  canvas.style.aspectRatio = `${w} / ${h}`;
+  canvas.dataset.aspectW = String(w);
+  canvas.dataset.aspectH = String(h);
+  canvas.dataset.imgW = String(imgW);
+}
+
 /** A page without markup comes out blank: a page of the page's size with nothing on it. */
 function buildPagedView(segment, elementIds, boxes, defaultResolution) {
+  const frame = pagedFrameFor(boxes);
+  if (frame) boxes = frame.boxes;
   const boxById = new Map(boxes.map((b) => [b.elementId, b]));
 
   const canvas = document.createElement("div");
   canvas.className = "paged-canvas";
+  canvas.pagedFrame = frame;
   const resW = defaultResolution?.width || 1;
   const resH = defaultResolution?.height || 1;
-  canvas.style.aspectRatio = `${resW} / ${resH}`;
-  canvas.dataset.aspectW = String(resW);
-  canvas.dataset.aspectH = String(resH);
+  setPagedCanvasShape(canvas, resW, resH);
+  delete canvas.dataset.imgW; // not the page image's yet
+  if (frame) {
+    // The page in its margin.
+    const { l, t, r, b } = frame.margin;
+    const sheet = document.createElement("div");
+    sheet.className = "paged-sheet";
+    sheet.style.left = `${(l / (1 + l + r)) * 100}%`;
+    sheet.style.top = `${(t / (1 + t + b)) * 100}%`;
+    sheet.style.width = `${(1 / (1 + l + r)) * 100}%`;
+    sheet.style.height = `${(1 / (1 + t + b)) * 100}%`;
+    canvas.classList.add("has-paged-frame");
+    canvas.appendChild(sheet);
+  }
 
   const makeSlot = (elementId, box, node) => {
     const slot = document.createElement("div");
     slot.className = "paged-el-slot";
     slot.setAttribute("data-element-id", elementId);
-    slot.style.left = `${(box.x0 / box.resW) * 100}%`;
-    slot.style.top = `${(box.y0 / box.resH) * 100}%`;
-    slot.style.width = `${((box.x1 - box.x0) / box.resW) * 100}%`;
-    slot.style.height = `${((box.y1 - box.y0) / box.resH) * 100}%`;
+    if (box.quad) {
+      // Its centre, top edge and left-to-right side as fractions of the page, each edge the average of the two
+      // opposite ones; the CSS works out the slot's turn, slant and size (see .paged-el-slot-quad).
+      const [p0, p1, p2, p3] = box.quad.map(([x, y]) => [x / box.resW, y / box.resH]);
+      const vars = {
+        cx: (p0[0] + p1[0] + p2[0] + p3[0]) / 4,
+        cy: (p0[1] + p1[1] + p2[1] + p3[1]) / 4,
+        tx: (p1[0] - p0[0] + p2[0] - p3[0]) / 2,
+        ty: (p1[1] - p0[1] + p2[1] - p3[1]) / 2,
+        sx: (p3[0] - p0[0] + p2[0] - p1[0]) / 2,
+        sy: (p3[1] - p0[1] + p2[1] - p1[1]) / 2,
+      };
+      slot.classList.add("paged-el-slot-quad");
+      for (const [k, v] of Object.entries(vars)) slot.style.setProperty(`--q-${k}`, String(v));
+      slot.pagedQuad = [p0, p1, p2, p3];
+    } else {
+      slot.style.left = `${(box.x0 / box.resW) * 100}%`;
+      slot.style.top = `${(box.y0 / box.resH) * 100}%`;
+      slot.style.width = `${((box.x1 - box.x0) / box.resW) * 100}%`;
+      slot.style.height = `${((box.y1 - box.y0) / box.resH) * 100}%`;
+    }
     const layer = node?.getAttribute?.("data-doclang-layer");
     // Mirror the layer onto the slot itself (not just the element it wraps) so the
     // show/hide-furniture/background CSS below can hide the whole slot — including its
@@ -13878,6 +14369,11 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
     makeSlot(box.elementId, box, node);
   }
 
+  // A picture's contents placed on their own: shown or not with the Preview's Picture contents.
+  for (const slot of canvas.querySelectorAll(".paged-el-slot[data-element-id]")) {
+    if (isPictureContentElement(elById.get(slot.dataset.elementId))) slot.classList.add("paged-picture-content");
+  }
+
   // A page with content but nothing with a place on it (e.g. a model asked for some tasks only, without `<layout>`)
   // would come out blank: its content flows in the page instead, fitted to it as a slot's, and the Preview's header
   // says so (syncPagedFlowNote()). Not for a page still being written while it has but one element: its location
@@ -13906,6 +14402,7 @@ function buildPagedView(segment, elementIds, boxes, defaultResolution) {
   // Initial fit happens synchronously via fitPagedCanvas(), called by renderPage()
   // right after this canvas is appended to the DOM (and again whenever the canvas
   // is resized or its aspect ratio is corrected once the real page image loads).
+  if (canvas.querySelector(".paged-el-slot-quad")) quadSlotObserver.observe(canvas);
 
   return canvas;
 }
@@ -13925,6 +14422,21 @@ const SLOT_FIT_CACHE_MAX = 4000;
 function fitSlotContent(slot) {
   const content = slot.firstElementChild;
   if (!content) return;
+  // A turned or slanted slot is measured upright: on screen, its box and its text's would be their upright bounds.
+  if (slot.classList.contains("paged-el-slot-quad")) {
+    const placed = slot.style.transform;
+    slot.style.transform = "none";
+    try {
+      fitSlotContentUpright(slot, content);
+    } finally {
+      slot.style.transform = placed;
+    }
+    return;
+  }
+  fitSlotContentUpright(slot, content);
+}
+
+function fitSlotContentUpright(slot, content) {
   const slotRect = slot.getBoundingClientRect();
   const targetW = slotRect.width;
   const targetH = slotRect.height;
@@ -14027,7 +14539,7 @@ function renderBlockElement(el, elementIds, ctx) {
     }
     case "footnote": {
       const aside = document.createElement("aside");
-      appendRenderedBody(aside, el, elementIds, { inline: false });
+      appendRenderedBody(aside, el, elementIds, { inline: true });
       return wrapRendered(el, aside, elementId);
     }
     case "page_header": {
@@ -14128,6 +14640,8 @@ function isTextBlockBody(el) {
 }
 
 function appendRenderedBody(parent, el, elementIds, ctx) {
+  // A text block's body is running text: text-like elements nested in it flow inline (e.g. a link in a footnote).
+  if (!ctx.inline && WS_RAW_TEXT_TAGS.has(localName(el))) ctx = { ...ctx, inline: true };
   const nodes = [...el.childNodes];
   let i = skipElementHeadNodes(nodes, 0);
   // The element head is read as if removed: the whitespace around it is still there.
@@ -14684,16 +15198,18 @@ function loadPageImageElement(url) {
   return promise;
 }
 
-/** Crops the region `box` (in its own resW\u00D7resH document space) out of the full page image. */
-function cropPageRegionToDataUrl(pageImg, box) {
-  const resW = box.resW || pageImg.naturalWidth;
-  const resH = box.resH || pageImg.naturalHeight;
-  const scaleX = pageImg.naturalWidth / resW;
-  const scaleY = pageImg.naturalHeight / resH;
+/** The part of the page image (in its pixels) that the upright bounds of `box` cover. */
+function pageCropRect(pageImg, box) {
+  const scaleX = pageImg.naturalWidth / (box.resW || pageImg.naturalWidth);
+  const scaleY = pageImg.naturalHeight / (box.resH || pageImg.naturalHeight);
   const sx = Math.max(0, box.x0 * scaleX);
   const sy = Math.max(0, box.y0 * scaleY);
-  const sw = Math.min(pageImg.naturalWidth, box.x1 * scaleX) - sx;
-  const sh = Math.min(pageImg.naturalHeight, box.y1 * scaleY) - sy;
+  return { sx, sy, sw: Math.min(pageImg.naturalWidth, box.x1 * scaleX) - sx, sh: Math.min(pageImg.naturalHeight, box.y1 * scaleY) - sy };
+}
+
+/** Crops the upright bounds of `box` (in its own resW\u00D7resH document space) out of the full page image. */
+function cropPageRegionToDataUrl(pageImg, box) {
+  const { sx, sy, sw, sh } = pageCropRect(pageImg, box);
   if (!(sw > 0) || !(sh > 0)) return null;
 
   const canvas = document.createElement("canvas");
@@ -14701,6 +15217,65 @@ function cropPageRegionToDataUrl(pageImg, box) {
   canvas.height = Math.max(1, Math.round(sh));
   const ctx2d = canvas.getContext("2d");
   ctx2d.drawImage(pageImg, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+
+/**
+ * Undoes a quadrilateral's homography: the upright content it holds, each pixel sampled (bilinearly) where the quadrilateral
+ * puts it on the page. Its size is the average of opposite edges, exact for a turn or a slant; under perspective the
+ * quadrilateral alone does not tell the content's proportions. Where it reaches off the page stays transparent.
+ */
+function cropPageQuadToDataUrl(pageImg, box) {
+  const pw = pageImg.naturalWidth;
+  const ph = pageImg.naturalHeight;
+  const pts = box.quad.map(([x, y]) => [(x / box.resW) * pw, (y / box.resH) * ph]);
+  const dist = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const w = Math.max(1, Math.round((dist(pts[0], pts[1]) + dist(pts[3], pts[2])) / 2));
+  const h = Math.max(1, Math.round((dist(pts[0], pts[3]) + dist(pts[1], pts[2])) / 2));
+
+  // Only the part of the page under the quadrilateral is read.
+  const sx = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0]))));
+  const sy = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]))));
+  const sw = Math.min(pw, Math.ceil(Math.max(...pts.map((p) => p[0])))) - sx;
+  const sh = Math.min(ph, Math.ceil(Math.max(...pts.map((p) => p[1])))) - sy;
+  if (!(sw > 0) || !(sh > 0)) return null;
+  const src = document.createElement("canvas");
+  src.width = sw;
+  src.height = sh;
+  const srcCtx = src.getContext("2d", { willReadFrequently: true });
+  srcCtx.drawImage(pageImg, sx, sy, sw, sh, 0, 0, sw, sh);
+  const from = srcCtx.getImageData(0, 0, sw, sh).data;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx2d = canvas.getContext("2d");
+  const out = ctx2d.createImageData(w, h);
+  const { a, b, d, e, g, k, x0, y0 } = unitSquareToQuad(pts);
+  for (let j = 0; j < h; j += 1) {
+    const v = (j + 0.5) / h;
+    for (let i = 0; i < w; i += 1) {
+      const u = (i + 0.5) / w;
+      const z = g * u + k * v + 1;
+      // Pixel centres sit at half steps: the sample point among them.
+      const x = (a * u + b * v + x0) / z - sx - 0.5;
+      const y = (d * u + e * v + y0) / z - sy - 0.5;
+      if (x < -0.5 || y < -0.5 || x > sw - 0.5 || y > sh - 0.5) continue;
+      const xa = Math.min(Math.max(Math.floor(x), 0), sw - 1);
+      const ya = Math.min(Math.max(Math.floor(y), 0), sh - 1);
+      const xb = Math.min(xa + 1, sw - 1);
+      const yb = Math.min(ya + 1, sh - 1);
+      const fx = Math.min(Math.max(x - xa, 0), 1);
+      const fy = Math.min(Math.max(y - ya, 0), 1);
+      const o = (j * w + i) * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const top = from[(ya * sw + xa) * 4 + c] * (1 - fx) + from[(ya * sw + xb) * 4 + c] * fx;
+        const bottom = from[(yb * sw + xa) * 4 + c] * (1 - fx) + from[(yb * sw + xb) * 4 + c] * fx;
+        out.data[o + c] = top * (1 - fy) + bottom * fy;
+      }
+    }
+  }
+  ctx2d.putImageData(out, 0, 0);
   return canvas.toDataURL("image/png");
 }
 
@@ -14719,7 +15294,8 @@ async function applyPictureCropFallback(img, el, elementIds) {
   const box = elementId ? ctx.boxes.find((b) => b.elementId === elementId) : null;
   const pageUrl = box ? state?.pageImages?.get(page) : null;
   const pageImg = pageUrl ? await loadPageImageElement(pageUrl) : null;
-  const dataUrl = pageImg && box ? cropPageRegionToDataUrl(pageImg, box) : null;
+  // A quadrilateral's picture comes out upright, as it holds it (the Paged preview's slot turns it back as on the page).
+  const dataUrl = pageImg && box ? (box.quad ? cropPageQuadToDataUrl : cropPageRegionToDataUrl)(pageImg, box) : null;
 
   if (!dataUrl) {
     markPictureUnavailable(img);
@@ -14797,6 +15373,7 @@ function renderPicture(el, elementIds, ctx) {
     if (bodyInner.textContent.trim()) {
       const details = document.createElement("details");
       details.className = "rendered-picture-contents";
+      details.open = showReadingPictureContents;
       const summary = document.createElement("summary");
       summary.textContent = "Picture contents";
       details.appendChild(summary);
