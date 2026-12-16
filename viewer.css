@@ -564,6 +564,21 @@ header h1 {
   white-space: nowrap;
 }
 
+/* A name cut to fit (see fitFileLabels()): drawn cut, read whole, and in the page whole, hidden until found. Found,
+   the name shows whole, wrapped. */
+.file-view-label[data-shown]::before {
+  content: attr(data-shown) / attr(data-name);
+}
+
+.file-view-label > [hidden="until-found"] {
+  display: inline-block; /* hidden content takes no room only in a box of its own */
+}
+
+.file-view-label:not([data-shown]):has(> span) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .file-view-item:hover {
   background: var(--markup-hover);
 }

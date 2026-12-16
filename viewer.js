@@ -2782,11 +2782,14 @@ function renderFileView() {
 
 /**
  * A file name that doesn't fit is cut with "…", which also stands for its extension, to keep more of the name itself:
- * my_final_quar… (the card's title has it whole).
+ * my_final_quar… (the card's title has it whole). The cut name is only drawn (find-in-page skips it); the name itself
+ * stays in the page whole, hidden until found, so find-in-page matches any part of it: a match there shows the name
+ * whole until the labels are next fit.
  */
 function fitFileLabels() {
   for (const label of els.filePane?.querySelectorAll(".file-view-label[data-name]") ?? []) {
     const name = label.dataset.name;
+    delete label.dataset.shown;
     label.textContent = name;
     const vertical = getComputedStyle(label).writingMode.startsWith("vertical"); // names turned in a side column
     const fits = () => (vertical ? label.scrollHeight <= label.clientHeight : label.scrollWidth <= label.clientWidth);
@@ -2801,13 +2804,25 @@ function fitFileLabels() {
       if (fits()) lo = mid;
       else hi = mid - 1;
     }
-    label.textContent = `${stem.slice(0, lo)}…`;
+    const whole = document.createElement("span");
+    whole.hidden = "until-found";
+    whole.textContent = name;
+    whole.addEventListener("beforematch", () => delete label.dataset.shown);
+    label.dataset.shown = `${stem.slice(0, lo)}…`;
+    label.replaceChildren(whole);
   }
 }
 
 let fileLabelsFitFrame = 0;
+let fileLabelsFitLength = null;
 if (els.filePane) {
-  new ResizeObserver(() => {
+  // Fit again only when the pane changes along its names: not when a found name, shown whole, wraps.
+  new ResizeObserver(([{ contentRect }]) => {
+    const label = els.filePane.querySelector(".file-view-label");
+    const vertical = label && getComputedStyle(label).writingMode.startsWith("vertical");
+    const length = `${vertical ? "v" : "h"}${vertical ? contentRect.height : contentRect.width}`;
+    if (length === fileLabelsFitLength) return;
+    fileLabelsFitLength = length;
     cancelAnimationFrame(fileLabelsFitFrame);
     fileLabelsFitFrame = requestAnimationFrame(fitFileLabels);
   }).observe(els.filePane);
