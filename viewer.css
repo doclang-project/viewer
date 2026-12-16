@@ -2897,6 +2897,7 @@ pre.markup {
   line-height: 1.35;
   text-align: center;
   white-space: normal;
+  overflow-wrap: anywhere; /* a long name with nowhere to break (a hash…) wraps inside the box */
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
   pointer-events: none;
 }
