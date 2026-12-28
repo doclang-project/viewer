@@ -1380,8 +1380,29 @@ function initFileHandling() {
   });
 }
 
+/**
+ * The host's `reveal`: the number-th (from 1) `table` or `picture` of the open document, in document order, is shown
+ * and selected as a click on it does (revealElement()); without kind and number, or if there is no such element, the
+ * viewer goes to `page` if there is one. Returns whether it went anywhere.
+ */
+function revealForHost({ kind, number, page } = {}) {
+  if (!state?.docRoot) return false;
+  if ((kind === "table" || kind === "picture") && Number.isInteger(number) && number >= 1) {
+    const element = state.docRoot.getElementsByTagNameNS("*", kind)[number - 1];
+    if (element && pageHostElement(element)) {
+      revealElement(element);
+      return true;
+    }
+  }
+  if (Number.isInteger(page) && state.hasPageView && page >= 1 && page <= state.pageCount) {
+    goToPage(page);
+    return true;
+  }
+  return false;
+}
+
 /** The version of the host API (API.md), in `ready`: raised only by a change a host could break on. */
-const HOST_API_VERSION = 1;
+const HOST_API_VERSION = 2;
 
 /**
  * The host API (API.md): the page that opened the viewer (`?source=opener`), e.g. the docling-serve UI, which cannot
@@ -1395,7 +1416,9 @@ const HOST_API_VERSION = 1;
  *   model's own `[[text, id, special?], …]`, replace the viewer's tokenization (see alignHostTokens()). Only once
  *   `complete` is the document validated;
  * - `configure {theme, style, accept, samples}`: see applyHostConfig();
- * - `close`: back to the start screen; `reset`: the saved settings cleared, reloaded as launched (a new handshake).
+ * - `close`: back to the start screen; `reset`: the saved settings cleared, reloaded as launched (a new handshake);
+ * - `reveal {kind, number, page}`: goes to the number-th `table` or `picture` of the document and selects it, as a click
+ *   on it does, or else to `page`; answered with `revealed {ok}`. See revealForHost().
  * The viewer posts `file {name, buffer}` for a file of a type the host takes (`accept`), and `sample {id}` for a host
  * sample picked. All types are prefixed `doclang-viewer:`; unknown types and fields are ignored. Only messages from
  * the host window are accepted.
@@ -1411,6 +1434,8 @@ function initHostHandoff() {
   suppressDemoLoad = true;
   // An opener is about to hand over a file; an embedding page may never: the start screen, to drop one on.
   if (source === "embed") setDemoLoading(false);
+  // The document the host asked for last, while it opens: a `reveal` waits for it.
+  let opening = Promise.resolve();
   window.addEventListener("message", async (event) => {
     if (event.source !== host) return;
     hostLink = { window: host, origin: event.origin };
@@ -1419,9 +1444,15 @@ function initHostHandoff() {
     if (type === "doclang-viewer:ping") {
       host.postMessage({ type: "doclang-viewer:ready", api: HOST_API_VERSION }, event.origin);
     } else if (type === "doclang-viewer:open" && buffer instanceof ArrayBuffer) {
-      await loadFromFileList([new File([buffer], name || "document.dclx")]);
+      opening = loadFromFileList([new File([buffer], name || "document.dclx")]);
+      await opening;
     } else if (type === "doclang-viewer:show" && typeof markup === "string") {
-      await showLiveDocument({ name: name || "document.dclg", markup, pages, tokens, complete: complete === true });
+      opening = showLiveDocument({ name: name || "document.dclg", markup, pages, tokens, complete: complete === true });
+      await opening;
+    } else if (type === "doclang-viewer:reveal") {
+      await opening.catch(() => {}); // a document that failed to open has nothing to show: ok is false
+      const ok = revealForHost(event.data);
+      host.postMessage({ type: "doclang-viewer:revealed", ok }, hostLink.origin);
     } else if (type === "doclang-viewer:configure") {
       applyHostConfig(event.data);
     } else if (type === "doclang-viewer:close") {
