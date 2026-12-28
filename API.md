@@ -72,19 +72,21 @@ A feature's parameter cannot change an `always` from `config.js` except to `neve
 
 ## Messages
 
-A host and the viewer talk with `postMessage`. Every message is an object whose `type` starts with `doclang-viewer:`. The viewer only accepts messages from its host: the window that opened it (`?source=opener`) or the page that embeds it (`?source=embed`).
+A host and the viewer talk with `postMessage`. Every message is an object whose `type` starts with `doclang-viewer:`. The viewer only accepts messages from its host: the window that opened it (`?source=opener`) or the page that embeds it (`?source=embed`). It answers to the host's origin; a host whose origin is `"null"`, such as a `file://` page or a sandboxed frame, gets the answers with the target `"*"`, as only its window can receive them.
 
 They start with a handshake: the host posts `ping`, repeating it (every quarter second, say) until the viewer answers `ready`. The viewer answers again after each load, e.g. after `reset`, so a host that keeps the viewer shakes hands again when its frame loads.
 
 | message | from | |
 |---|---|---|
 | `{type: "doclang-viewer:ping"}` | host | Are you there? |
-| `{type: "doclang-viewer:ready", api}` | viewer | Yes. `api`: the API version, `1`. |
+| `{type: "doclang-viewer:ready", api}` | viewer | Yes. `api`: the API version, `2` (`1` before `reveal`). |
 | `{type: "doclang-viewer:open", name, buffer}` | host | Opens a file: `buffer` an `ArrayBuffer`, `name` its file name (`.dclx`, `.dclg` or `.xml`). |
 | `{type: "doclang-viewer:show", name, markup, pages, tokens, complete}` | host | Shows DocLang `markup` (a string) with its page images, also while it is written: see [below](#showing-a-document-while-it-is-written). |
 | `{type: "doclang-viewer:configure", theme, style, accept, samples}` | host | Fits the viewer into the host: see [Embedding the viewer](#embedding-the-viewer). Fields left out stay as they were. |
 | `{type: "doclang-viewer:close"}` | host | Closes what is open and goes back to the start screen, as the header's home link does. A `show` posted after it opens that document again, so the host stops showing it first. |
 | `{type: "doclang-viewer:reset"}` | host | Clears the viewer's saved settings and reloads it as it was opened, as **Reset all settings** in Settings does. Embedded on another site, the viewer's settings are its own there: browsers keep them apart from the viewer opened on its own. |
+| `{type: "doclang-viewer:reveal", kind, number, page}` | host | Shows a part of the open document: the `number`-th (from 1) `kind`, `"table"` or `"picture"`, in document order, selected as a click on it selects it, on its page. Without `kind` and `number`, or if the document has no such element, it goes to `page`. Posted right after `open` or `show`, it waits for that document. See [below](#showing-a-table-a-picture-or-a-page). |
+| `{type: "doclang-viewer:revealed", ok}` | viewer | The answer to `reveal`: `ok` is `false` if it found nothing to show (no document, no such element, no such page). |
 | `{type: "doclang-viewer:file", name, buffer}` | viewer | A file the user dropped or opened in the viewer, of a type the host takes (`accept`). |
 | `{type: "doclang-viewer:sample", id}` | viewer | The user picked one of the host's samples. |
 
@@ -135,3 +137,18 @@ A version that is not well-formed even so (the model's own mistakes, such as a s
 viewer.postMessage({ type: "doclang-viewer:show", name: "report.dclg", markup, pages: { 1: pageImage },
   tokens: [["<heading>", 100312, false], ["Doc", 9532, false]], complete: false }, origin);
 ```
+
+### Showing a table, a picture or a page
+
+A host that lists the tables and pictures of a document, such as a library, can take the user to one: the viewer goes to its page and selects it in every pane, as a click on it does. The numbers count the `table` (or `picture`) elements of the markup in document order, from 1. Give `page` too, so that the viewer still goes to the right page if the element isn't there:
+
+```js
+viewer.postMessage({ type: "doclang-viewer:reveal", kind: "table", number: 4, page: 18 }, origin);
+window.addEventListener("message", (event) => {
+  if (event.source === viewer && event.data?.type === "doclang-viewer:revealed" && !event.data.ok) {
+    console.log("Nothing to show");
+  }
+});
+```
+
+Check `api` in `ready` first: a viewer with `api` `1` ignores `reveal`.
