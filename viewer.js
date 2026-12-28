@@ -1438,11 +1438,13 @@ function initHostHandoff() {
   let opening = Promise.resolve();
   window.addEventListener("message", async (event) => {
     if (event.source !== host) return;
-    hostLink = { window: host, origin: event.origin };
+    // A host on a file:// page, or in a sandboxed frame, has the origin "null", which postMessage refuses as a target:
+    // the viewer answers it with "*", as it already knows the host by its window (event.source above).
+    hostLink = { window: host, origin: event.origin === "null" ? "*" : event.origin };
     const { type, name, buffer, markup, pages, tokens, complete } = event.data ?? {};
     if (type !== "doclang-viewer:ping") queueMicrotask(reveal); // after this message has been applied
     if (type === "doclang-viewer:ping") {
-      host.postMessage({ type: "doclang-viewer:ready", api: HOST_API_VERSION }, event.origin);
+      host.postMessage({ type: "doclang-viewer:ready", api: HOST_API_VERSION }, hostLink.origin);
     } else if (type === "doclang-viewer:open" && buffer instanceof ArrayBuffer) {
       opening = loadFromFileList([new File([buffer], name || "document.dclx")]);
       await opening;

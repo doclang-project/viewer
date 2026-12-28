@@ -72,7 +72,7 @@ A feature's parameter cannot change an `always` from `config.js` except to `neve
 
 ## Messages
 
-A host and the viewer talk with `postMessage`. Every message is an object whose `type` starts with `doclang-viewer:`. The viewer only accepts messages from its host: the window that opened it (`?source=opener`) or the page that embeds it (`?source=embed`).
+A host and the viewer talk with `postMessage`. Every message is an object whose `type` starts with `doclang-viewer:`. The viewer only accepts messages from its host: the window that opened it (`?source=opener`) or the page that embeds it (`?source=embed`). It answers to the host's origin; a host whose origin is `"null"`, such as a `file://` page or a sandboxed frame, gets the answers with the target `"*"`, as only its window can receive them.
 
 They start with a handshake: the host posts `ping`, repeating it (every quarter second, say) until the viewer answers `ready`. The viewer answers again after each load, e.g. after `reset`, so a host that keeps the viewer shakes hands again when its frame loads.
 
